@@ -1,32 +1,28 @@
 const http = require('node:http');
+const { createApp } = require('./app');
 
-function configuredOrigins(port) {
-  const configured = String(process.env.LIVE_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean);
-  return configured.length > 0 ? configured : [`http://localhost:${port}`];
-}
-
-function startServer(app, options = {}) {
-  const port = options.port ?? (Number(process.env.PORT) || 3000);
+function startServer({ port = Number(process.env.PORT) || 3000, app = createApp() } = {}) {
   const server = http.createServer(app);
-  server.liveHub = app.attachLiveHub(
-    server,
-    options.allowedOrigins || configuredOrigins(port)
-  );
+  const live = app.attachLive(server);
 
   server.listen(port, () => {
-    console.log(`ESCAPE ROOM started on port ${port}.`);
-    console.log(`http://localhost:${port}/`);
+    console.log(`ORPHEUS v3 listening on http://localhost:${port}/`);
+    if (process.env.ORPHEUS_DEBUG === '1') console.log('ORPHEUS_DEBUG=1: debug endpoint enabled.');
   });
 
-  return server;
+  async function stop() {
+    await live.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  return { server, live, stop };
 }
 
 if (require.main === module) {
-  const app = require('./app');
-  startServer(app);
+  const { stop } = startServer();
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => stop().finally(() => process.exit(0)));
+  }
 }
 
 module.exports = { startServer };

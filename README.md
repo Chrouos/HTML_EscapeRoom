@@ -1,49 +1,55 @@
-# ORPHEUS｜雙人密室逃脫
+# ORPHEUS｜雙人密室逃脫（v3）
 
-兩位受試者在不同終端醒來，只能透過聊天室交換線索。設施 AI 要你們修復系統；隨著紀錄逐漸對不上，你們得決定要相信誰。
+兩位受試者在 B2 的兩間觀測室醒來，各自面對一台終端機，只能用對講機交談。備援電力剩下 60 分鐘。
+自稱 ECHO 的 AI 說它想幫你們出去；一樓警衛室的老許用老式無線電陪著你們。兩邊的資料各缺一半，你們得決定要相信誰。
 
-保留原本 Express、EJS 與原生 JavaScript 的架構。新版包含六個主線謎題、十四個主線步驟、四個可選調查共八個步驟，以及三種結局。劇情是預先編寫的，不需要 AI API 或帳號。
+畫面是一台 CRT 終端機：檔案樹、終端指令、對講機三個窗格，搭配開機動畫、章節卡、解鎖特效與結局動畫。劇情預先寫好，不需要 AI API 或帳號。
 
 ## 啟動
 
-需要 Node.js 20 以上。
+需要 Node.js 22 以上。
 
 ```sh
 npm ci
 npm start
 ```
 
-開啟 http://localhost:3000。玩家 A 建立房間，再將六位數房號交給玩家 B。B 在另一個瀏覽器或獨立無痕工作階段加入；同一組 cookie 代表同一位玩家。
+開啟 http://localhost:3000。玩家 A 按 `[1]` 建立連線，把六位數房號（或邀請連結）給玩家 B；B 用自己的瀏覽器按 `[2]` 加入。同一個瀏覽器的 cookie 代表同一位玩家，測試時請用兩個瀏覽器或一個無痕視窗。
 
-兩人各自持有不同線索，用聊天室交換資訊並提交答案。可選調查不會阻擋主線，但蒐集到的證據會改變最後能做的選擇。音訊題附有完整文字轉錄。
+## 怎麼玩
+
+- 點左側檔案，或在終端輸入 `ls`、`cd`、`cat`。輸入 `help` 看全部指令。
+- 每章有一道封條（`/case/*.lock`），打開後直接輸入答案，或用 `unlock <答案>`。
+- 卡住就按狀態列的「呼叫老許」或輸入 `radio`，提示會一層一層變具體。
+- `/evidence` 裡的支線調查用 `submit s1 <答案>` 提交，證據會影響最後能選的結局。
+- ECHO 偶爾會私下找你，只有你看得到。照不照做由你決定，結局會揭曉對方做了什麼。
+- 遊戲包含 6 章主線、4 個支線、6 次 ECHO 私訊、5 種結局。
 
 ## 房間限制
 
-- 房間只存在伺服器記憶體，重新啟動會清空；重新整理網頁可保留現有房間與角色。
-- 角色綁定 HttpOnly cookie，無法透過修改網址切換角色；清除 cookie 後無法取回已占用角色。
-- 第二位玩家加入後開始 45 分鐘倒數。歸零會切換警報與劇情，不會清除進度或禁止通關。
-- 目前供本機單一伺服器使用。正式部署前仍需處理 HTTPS、持久儲存、限流與多程序狀態一致性。
-- 45 分鐘是劇情倒數設定，實際遊玩時長尚未經真人測試確認。
+- 房間只存在伺服器記憶體，重新啟動會清空；重新整理網頁會保留房間與角色。
+- 第二位玩家加入後開始 60 分鐘電力倒數。歸零會切換警報畫面，但遊戲照常進行。
+- 目前供本機單一伺服器使用。正式部署前仍需處理 HTTPS、持久儲存與限流。
 
 ## 測試
 
 ```sh
-npm test
+npm run validate:content   # 內容檢查：id、路徑、提示引用、答案外洩
+npm test                   # 單元＋整合測試
 npx playwright install chromium
-npm run test:e2e
-npm run check
+npm run test:e2e           # 兩個瀏覽器透過 UI 玩完整局與 5 種結局（埠 3100）
+npm run check              # 全部
 ```
 
-單元與整合測試檢查房間身份、角色線索隔離、重試、倒數、主支線與結局。Playwright 用獨立瀏覽器工作階段走完三種結局，並檢查聊天重試、重新整理、鍵盤操作與三種螢幕尺寸。測試伺服器使用 3100 埠。
+開發時可設 `ORPHEUS_DEBUG=1`，啟用 `POST /api/rooms/:code/debug`（`jump`、`evidence`、`power`）快速跳章。預設關閉。
 
 ## 程式碼位置
 
-- `game/roomStore.js`：房間生命週期、身份與 revision。
-- `game/gameEngine.js`：主支線判定與進度。
-- `game/content/`：謎題、劇情與結局文案，答案只留在伺服器。
-- `game/safeState.js`：各角色可見狀態。
-- `routes/`：頁面、房間與 API。
-- `views/`、`public/js/`、`public/css/terminal.css`：單一遊戲畫面與互動。
-- `scripts/generate-morse.js`：重建緊急電力題的 Morse WAV。
+- `docs/v3/design.md`：世界觀正典、謎題設計、內容 schema、API 契約。改內容前先看這份。
+- `game/content/`：所有劇情資料。`chapters.js`（主線與提示）、`files/`（玩家看得到的文件）、`npc.js`（ECHO、老許、主控台的台詞與聊天反應）、`temptations.js`、`sides.js`、`endings.js`。
+- `game/engine.js`、`game/model.js`、`game/view.js`：規則、時間觸發、每個角色能看到的畫面（答案只留在伺服器）。
+- `game/store.js`、`routes/`、`realtime/live.js`：房間、HTTP API、WebSocket 推播（斷線時自動改用輪詢）。
+- `views/`、`public/js/os/`、`public/css/os.css`：終端機介面與特效、音效。
+- `scripts/mock-server.js`：用小型示範內容開發介面。
 
-舊解答文字、影片與歷史素材保留。已移除的舊控制器、路由與畫面可從 Git 歷史找回。
+舊版的引擎、畫面與文件保留在 Git 歷史與 `docs/superpowers/`。

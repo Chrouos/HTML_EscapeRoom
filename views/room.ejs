@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<%- include('partials/head', { title: 'ORPHEUS · ' + code }) %>
+</head>
+<body class="crt page-room power-backup" data-code="<%= code %>" data-role="<%= role || '' %>" data-needs-join="<%= needsJoin ? 'true' : 'false' %>">
+<div id="screen" class="screen">
+<% if (needsJoin) { %>
+  <main id="login" class="login" data-mode="join">
+    <h1 class="sr-only">加入房間 <%= code %></h1>
+    <div class="login-head" aria-hidden="true"><span>┌─ ORPHEUS FACILITY OS · TERMINAL LOGIN</span><span class="w-fill"></span><span>NODE 07 ─┐</span></div>
+    <div class="login-logo" aria-hidden="true"></div>
+    <div class="login-lines">
+      <p class="t-dim" data-type>ORPHEUS FACILITY OS 3.8 · 設施節點 07 · B2 觀測區</p>
+      <p data-type>收到連線請求 · 房號 <%= code %></p>
+      <p data-type>這具終端還沒有登記。確認後，你會以受試者 B 的身分進入觀測室 B。</p>
+    </div>
+    <nav class="login-menu" aria-label="加入房間" data-reveal>
+      <form method="post" action="/rooms/join">
+        <input type="hidden" name="roomCode" value="<%= code %>">
+        <button type="submit" class="menu-item" id="join-confirm"><span class="menu-key">[Enter]</span> 加入連線（受試者 B）</button>
+      </form>
+      <a class="menu-item" href="/"><span class="menu-key">[Esc]</span> 返回登入畫面</a>
+    </nav>
+  </main>
+  <script>document.addEventListener('keydown', function (e) { if (e.key === 'Escape') location.href = '/'; });</script>
+<% } else { %>
+  <section id="waiting" class="waiting" hidden aria-live="polite"></section>
+
+  <div id="os" class="os" data-pane="term" hidden>
+    <header id="os-top" class="os-top"></header>
+    <main class="os-panes">
+      <section id="pane-files" class="pane pane-files" aria-labelledby="files-title">
+        <h2 class="pane-title" id="files-title"><span>FILES</span></h2>
+        <div id="tree" class="tree" role="tree" aria-label="檔案"></div>
+      </section>
+      <section id="pane-term" class="pane pane-term" aria-labelledby="term-title">
+        <h2 class="pane-title" id="term-title"><span>TERMINAL</span></h2>
+        <div id="term-out" class="term-out" role="log" aria-label="終端輸出"></div>
+        <form id="term-form" class="term-line" data-mode="shell" autocomplete="off">
+          <label id="term-prompt" class="prompt" for="term-input">$</label>
+          <input id="term-input" class="term-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="輸入 help 或點選左側檔案" aria-label="指令列">
+        </form>
+      </section>
+      <section id="pane-comms" class="pane pane-comms" aria-labelledby="comms-title">
+        <h2 class="pane-title" id="comms-title"><span>COMMS · 對講機</span></h2>
+        <div id="comms-log" class="comms-log" role="log" aria-label="對講紀錄"></div>
+        <div id="comms-tempt" class="comms-tempt" hidden></div>
+        <form id="chat-form" class="comms-line" autocomplete="off">
+          <label for="chat-input" class="prompt">say ›</label>
+          <input id="chat-input" class="chat-input" type="text" maxlength="300" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="對講機：跟對方說話" aria-label="對講機訊息">
+        </form>
+      </section>
+    </main>
+    <footer id="os-status" class="os-status"></footer>
+    <nav class="os-tabs" role="tablist" aria-label="面板">
+      <button type="button" class="os-tab" role="tab" data-pane="files" aria-selected="false">[FILES]<span class="tab-badge"></span></button>
+      <button type="button" class="os-tab" role="tab" data-pane="term" aria-selected="true">[TERM]<span class="tab-badge"></span></button>
+      <button type="button" class="os-tab" role="tab" data-pane="comms" aria-selected="false">[COMMS]<span class="tab-badge"></span></button>
+    </nav>
+  </div>
+
+  <div id="final" class="final-overlay" hidden></div>
+  <div id="ending" class="ending" hidden></div>
+  <div id="fx-layer" class="fx-layer"></div>
+  <div id="sr-live" class="sr-only" aria-live="polite"></div>
+<% } %>
+</div>
+<%- include('partials/crt') %>
+<script type="module" src="/public/js/os/main.js"></script>
+</body>
+</html>

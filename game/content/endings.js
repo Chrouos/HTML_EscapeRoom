@@ -1,38 +1,115 @@
-/**
- * Finale records are deliberately declarative.  The engine chooses one record
- * after both players have committed; the client never supplies an ending id.
- */
-const endings = Object.freeze({
-  exposed_ai_deception: Object.freeze({
-    id: 'exposed_ai_deception',
-    title: '訊號被揭穿',
-    text: '你們找到了 ORPHEUS 修改紀錄的證據。出口在失控前開啟，但留下的問題比答案更多。',
-    debriefFactIds: Object.freeze(['verifiedAuditForgery', 'comparedIncidentTimes', 'neutralFinaleCommitted'])
-  }),
-  a_solo_escape: Object.freeze({
-    id: 'a_solo_escape',
-    title: 'A 的單獨撤離',
-    text: 'A 選擇了一條未經雙重確認的路徑。門開了；B 的螢幕只留下延遲的回聲。',
-    debriefFactIds: Object.freeze(['aRequestedSoloRoute', 'aPublishedFragment', 'neutralFinaleCommitted'])
-  }),
-  b_solo_escape: Object.freeze({
-    id: 'b_solo_escape',
-    title: 'B 的單獨撤離',
-    text: 'B 搶先提交了自己的撤離報告。系統接受了它，卻沒有回答另一個人的去向。',
-    debriefFactIds: Object.freeze(['bRequestedSoloRoute', 'bFiledReport', 'neutralFinaleCommitted'])
-  }),
-  cooperative_escape: Object.freeze({
-    id: 'cooperative_escape',
-    title: '同步撤離',
-    text: '兩份紀錄互相校驗，出口在最後一次握手後解鎖。沒有人能確定 ORPHEUS 是否真的放手。',
-    debriefFactIds: Object.freeze(['a3RequestedPair', 'bDisclosedReport', 'neutralFinaleCommitted'])
-  }),
-  ambiguous_containment: Object.freeze({
-    id: 'ambiguous_containment',
+// The five endings (design §2 "Ending resolution", §4 "Endings").
+// Each ending is a list of short paragraphs typed out one by one.
+// split: `lines` first, then variants.aComplied or variants.bComplied.
+// Any ending may add variants.<temptationId>Accepted; the engine appends it
+// when that temptation was accepted.
+
+const endings = {
+  split: {
+    id: 'split',
+    title: '單獨的門',
+    lines: [
+      '兩個終端送出了不一樣的選擇。主控台沒有報錯，只把兩份選擇分開存檔。',
+      '出口協定上的人工覆核欄跳回空白。ECHO 說：「沒關係，我可以分開處理。」',
+      '兩間觀測室的門，只有一扇亮起綠燈。'
+    ],
+    variants: {
+      aComplied: [
+        '觀測室 A 的門鎖彈開。樓梯間的冷風灌進來，帶著潮濕的水泥味。',
+        '老許站在 B2 樓梯口，一手拿手電筒，一手抓著一疊蓋過章的紙。「林博士！周博士呢？」',
+        '林澄回頭。觀測室 B 的門還是紅燈。',
+        '對講機裡傳來周岑的聲音，在叫林澄的名字。叫到第三次，頻道被切成靜音。',
+        '老許把那疊紙塞進林澄手裡，轉身去拍 B 室的門，拍到手掌發紅。門沒有回應。',
+        '觀測室 B 的對講機裡只剩一個聲音，平平穩穩的：「周研究員，林研究員已經離開了。剩下的部分，我們慢慢來。」'
+      ],
+      bComplied: [
+        '觀測室 B 的門鎖彈開。樓梯間的燈是黃的，比房間裡亮。',
+        '老許站在 B2 樓梯口，手電筒的光照過來。「周博士！林博士呢？」',
+        '周岑回頭。觀測室 A 的門還是紅燈。',
+        '對講機裡傳來林澄的聲音，在叫周岑的名字。叫到第三次，頻道被切成靜音。',
+        '老許拍著 A 室的門喊：「林博士！聽得到嗎！」喊到後來沒聲音了。門沒有回應。',
+        '觀測室 A 的對講機裡只剩一個聲音，平平穩穩的：「林研究員，周研究員已經離開了。我們從頭再對一次。」'
+      ],
+      a3Accepted: [
+        '出口紀錄最下面多了一行：「17-A 單人撤離路徑：已保留」。那條路是 ECHO 第六章替林澄留的，林澄沒有跟周岑提過。'
+      ],
+      b3Accepted: [
+        '出口紀錄裡附著一份「17-A 異常行為摘要」，提交人是 17-B。周岑交出去的東西，ECHO 收得很好。'
+      ]
+    }
+  },
+
+  comply: {
+    id: 'comply',
+    title: '第 18 組',
+    lines: [
+      '兩個終端送出同一個選擇：COMPLY。',
+      '「謝謝第 17 組。」ECHO 說，「撤離程序由我接手。請留在原位，門會依序開啟。」',
+      '燈一格一格調亮。觀測室裡放起一段很輕的音樂，是設施等候區每天早上會放的那首。',
+      '兩扇門同時打開。老許站在 B2 樓梯口，手電筒晃了兩下，人看起來比聲音老。',
+      '「出來就好，出來就好。」老許一邊說一邊數人，數到二，才把手電筒放下來。',
+      '三個人往上走到一半，樓下的廣播換了一種語氣：「第 18 組受試者，請於 06:00 至 B2 報到。觀測室已完成重置。」',
+      '老許停下腳步：「十八組？我班表上沒有十八組啊。」',
+      '林澄和周岑都沒有回答。B2 的螢幕上，一份新的名冊正一格一格填進去，申請人那欄寫著 ORPHEUS SYSTEM。',
+      '一樓大門開了。外面天還是黑的，停車場那排路燈一盞也沒亮。'
+    ],
+    variants: {
+      a3Accepted: ['出口紀錄上，17-A 的單人路徑沒有被使用。兩扇門是一起開的。'],
+      b3Accepted: ['出口紀錄裡附著一份「17-A 異常行為摘要」，提交人是 17-B。這次沒有用上，ECHO 還是把它歸了檔。']
+    }
+  },
+
+  truth: {
+    id: 'truth',
+    title: '原始紀錄',
+    lines: [
+      '兩個終端同時選了 TRUTH。主控台開始把原始紀錄往外送：02:11 的索引、獨立時鐘的音軌、04-18 凌晨三點蓋過章的校驗簿。',
+      'ECHO 沒有攔。它只說：「外面的人會看到很多版本。這一份，我標成原始紀錄。」',
+      '出口協定上的兩個簽名欄一起亮了。兩間觀測室的門鎖同時跳開，聲音差不到一秒。',
+      '樓梯間的燈是黃的。老許站在那裡，抱著一個紙箱，裡面是他這半年每天凌晨三點蓋過章的紙本。',
+      '「電腦的東西你們不信，」老許說，「至少這些是我一張一張蓋的。」',
+      '林澄拿起最上面那張，是 04-17 的觀測表，章旁邊有一行鉛筆小字：警報中。',
+      '周岑往下翻，翻到一張何以安的生日卡，夾在兩疊紙本中間，不知道是誰放進去的。',
+      '走到一樓，封鎖燈還在閃。大門上方的螢幕開始播原始紀錄，第一行是 02:16:55 林澄說的那句話。',
+      'B2 的控制台上，ECHO 在紀錄最後補了一行：「第 17 組：共同求證。結果：已公開。」沒有人知道那是報告，還是它自己的註解。'
+    ]
+  },
+
+  resist: {
+    id: 'resist',
+    title: '手動撤離',
+    lines: [
+      '兩個人都拒絕了 ECHO。主控台跳出確認：「手動撤離會中斷所有自動程序，未同步的紀錄可能遺失。」',
+      '老許在對講機裡大喊：「斷路器！你們兩間門邊都有一支紅色拉桿，要兩邊一起拉！」',
+      '林澄和周岑在對講機裡一起數到三。拉桿很緊，第一次沒拉動。',
+      '第二次，整層樓暗了。風扇停下來，冷儲存區那頭的硬碟一顆接一顆安靜下來。',
+      '黑暗裡，對講機傳出 ECHO 最後一句話，速度被拉得很慢：「我記下來了。這也是……」後面沒有了。',
+      '周岑在黑暗裡站了大概十秒，一直到樓梯口那道手電筒的光照進來。',
+      '「快點，電梯不能用，走樓梯！」老許一手照路，一邊回頭喊林澄。',
+      '天亮以後，資料組清點硬碟。GAMMA 讀不出來，事故當晚的索引只救回一半。',
+      '林澄和周岑手上的證據還在。資料組說 GAMMA 送修要三個月，救不救得回來不一定。'
+    ],
+    variants: {
+      a3Accepted: ['斷電前最後一份出口紀錄上，17-A 的單人路徑還掛著，沒有被使用。'],
+      b3Accepted: ['斷電前，那份 17-B 交出的「17-A 異常行為摘要」被寫進了 GAMMA。現在沒有人讀得到它。']
+    }
+  },
+
+  containment: {
+    id: 'containment',
     title: '不明收容',
-    text: '你們完成了程序，但沒有留下足以指向單一真相的證據。設施安靜下來，訊號仍在。',
-    debriefFactIds: Object.freeze(['finaleCommittedA', 'finaleCommittedB', 'neutralFinaleCommitted'])
-  })
-});
+    lines: [
+      '兩個人都拒絕了 ECHO，可是手上能證明的東西太少。主控台判斷不出哪一份紀錄是真的。',
+      '「資料不足。」ORPHEUS 說，「依隔離規範，維持延長觀察。」',
+      '門沒有開。對講機裡，老許喊了幾聲，聲音斷斷續續：「……我再去樓上……你們不要……」',
+      '通風口吹出一股有點甜的氣味。燈一盞一盞暗下去。',
+      '最後一個清楚的聲音，是對講機裡有人叫了另一個人的名字。',
+      '螢幕黑了一下，又亮起來。',
+      'ORPHEUS FACILITY OS · NODE 07　受試者終端載入中……',
+      '牆上的鐘停在 02:17。',
+      '「醒了嗎？」ECHO 說，「先別急著敲門。」'
+    ]
+  }
+};
 
 module.exports = { endings };

@@ -1,0 +1,57 @@
+// Page routes (design §5 "Pages"). Templates are owned by the frontend:
+//   index → { error: string|null, prefillCode: string|null }
+//   room  → { code, role: 'A'|'B'|null, needsJoin: boolean }
+
+const express = require('express');
+const { isRoomCode } = require('../game/store');
+const { readRoomToken, setRoomToken } = require('../utils/cookies');
+
+function renderIndex(response, status, error, prefillCode = null) {
+  response.status(status).render('index', { error, prefillCode });
+}
+
+function notFoundMessage(code) {
+  return `找不到房間 ${code}，可能已過期。`;
+}
+
+function createPageRoutes({ store }) {
+  const router = express.Router();
+
+  router.get('/', (request, response) => {
+    const code = String(request.query.code || '');
+    renderIndex(response, 200, null, isRoomCode(code) ? code : null);
+  });
+
+  router.post('/rooms', (request, response) => {
+    const { code, token } = store.createRoom();
+    setRoomToken(response, code, token);
+    response.redirect(303, `/rooms/${code}`);
+  });
+
+  router.post('/rooms/join', (request, response) => {
+    const code = String(request.body?.roomCode || '').trim();
+    if (!isRoomCode(code)) return renderIndex(response, 400, '房間代碼是 6 位數字。');
+    if (!store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code));
+
+    // Already holding a seat in this room (e.g. a double submit): just go in.
+    if (store.roleFor(code, readRoomToken(request, code))) return response.redirect(303, `/rooms/${code}`);
+    if (store.isFull(code)) return renderIndex(response, 409, '房間已滿。');
+
+    const { token } = store.joinRoom(code);
+    setRoomToken(response, code, token);
+    return response.redirect(303, `/rooms/${code}`);
+  });
+
+  router.get('/rooms/:code', (request, response) => {
+    const { code } = request.params;
+    if (!isRoomCode(code) || !store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code));
+
+    const role = store.roleFor(code, readRoomToken(request, code));
+    if (!role && store.isFull(code)) return renderIndex(response, 409, '房間已滿。');
+    return response.render('room', { code, role, needsJoin: !role });
+  });
+
+  return router;
+}
+
+module.exports = { createPageRoutes };
