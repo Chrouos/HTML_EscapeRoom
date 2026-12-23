@@ -35,6 +35,15 @@ export async function startLogin() {
     if (joinOpen) joinOpen.focus();
   }
 
+  // A second Enter would cancel the first request, reply and all. Allow another
+  // try after a few seconds in case the first really was lost.
+  let sentAt = -Infinity;
+  root.addEventListener('submit', event => {
+    if (performance.now() - sentAt < 4000) event.preventDefault();
+    else sentAt = performance.now();
+  });
+  window.addEventListener('pageshow', () => { sentAt = -Infinity; });
+
   if (joinOpen) joinOpen.addEventListener('click', openJoin);
   if (codeInput) {
     codeInput.addEventListener('input', () => {
@@ -71,6 +80,12 @@ export async function startLogin() {
       openJoin();
     }
   });
+
+  // Back here after a wrong code: no replay, straight to the prompt.
+  if (mode === 'menu' && root.dataset.openPrompt === 'true') {
+    openJoin();
+    return;
+  }
 
   // ---- animated intro
   const texts = typed.map(node => node.textContent);

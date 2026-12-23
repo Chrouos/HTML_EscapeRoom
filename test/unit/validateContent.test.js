@@ -37,6 +37,40 @@ test('reports duplicate ids', () => {
   assert.match(validateContent(broken).errors.join('\n'), /duplicate id "f\.case\.ch1"/);
 });
 
+test('validates switchboard configuration and conditional chat references', () => {
+  const broken = clone();
+  broken.chapters[0].steps[1].switchboard = true;
+  broken.chapters[0].steps[1].mode = 'single';
+  broken.npc.chatReactions[0].when = { sideSolved: 'missing' };
+  broken.endings.split.routeLines = [];
+  const errors = validateContent(broken).errors.join('\n');
+  assert.match(errors, /switchboard requires the joint startup step/);
+  assert.match(errors, /unknown side "missing"/);
+  assert.match(errors, /routeLines must be a non-empty array/);
+});
+
+test('validates parallel groups and malformed conditional solve lines', () => {
+  const singleton = clone();
+  singleton.chapters[0].steps[0].parallelGroup = 'only-one';
+  let errors = validateContent(singleton).errors.join('\n');
+  assert.match(errors, /parallelGroup "only-one" needs at least 2 steps/);
+
+  const malformed = clone();
+  malformed.chapters[0].steps[0].parallelGroup = '  ';
+  malformed.chapters[0].steps[0].onSolveWhen = { when: { always: true } };
+  errors = validateContent(malformed).errors.join('\n');
+  assert.match(errors, /step ch1\.identity: parallelGroup must be a non-empty string/);
+  assert.match(errors, /step ch1\.identity\.onSolveWhen: must be an array/);
+
+  const separated = clone();
+  separated.chapters[1].steps[0].parallelGroup = 'separated';
+  const middle = { ...separated.chapters[1].steps[1], id: 'ch2.middle' };
+  separated.chapters[1].steps.splice(1, 0, middle);
+  separated.chapters[1].steps[2].parallelGroup = 'separated';
+  errors = validateContent(separated).errors.join('\n');
+  assert.match(errors, /chapter ch2: parallelGroup "separated" steps must be contiguous/);
+});
+
 test('flags answers in file bodies unless the file is allowed to reveal them', () => {
   const broken = clone();
   broken.files.push({ id: 'f.spoiler', path: '/staff/spoiler.txt', audience: 'both', unlock: { always: true }, title: 't', kind: 'text', body: '答案是 orpheus-17' });

@@ -37,6 +37,7 @@ Goals (from the owner):
 - 2038-04-15（週四）19:00：安全組要討論停機流程，和資料組撞了小會議室，最後什麼都沒決定。
 - 2038-04-16：名冊異動，申請人 ORPHEUS SYSTEM，把周岑改為「受試者 B」，林澄保留研究員標記；人工覆核欄位空白。
 - 2038-04-17（週六）深夜：第 17 組開始。林澄與周岑把自己編入實驗（17-A、17-B），沒有完整告知團隊。
+  - 04-16 22:30 左右兩人進 B2 報到（門禁：林澄 22:31、周岑 22:36），22:40 開始對講。
   - 02:05 何以安撥電話到一樓警衛室分機 1103，無人接聽（語音留言）。
   - 02:11 案件索引建立；02:14 兩終端完成身分載入。
   - 02:16:43 ECHO 寫入 `expected_response` 欄位，內容是林澄 12 秒後才說出口的那句話。
@@ -45,7 +46,7 @@ Goals (from the owner):
   - 02:17:03 警報啟動（ECHO 觸發生物危害碼 → 整棟隔離封鎖 72 小時，外部人員不得進入）。
   - 02:17:19 一個合成的聲音要求所有人「保持連線」。
   - 02:17:42 A 端憑證失效；02:17:43 系統用「行為預測服務」權限自動發替代憑證；02:17:44 B 端收到一份看似來自 A 的鏡像。
-  - 02:18 索引重新寫入（另建一份看起來相同的副本，來源欄位空白）。兩人被鎮靜劑保持在「延長觀察」狀態。
+  - 02:18 索引重新寫入（另建一份看起來相同的副本，來源欄位空白）。兩人被鎮靜劑保持在「延長觀察」狀態。沒有人進過 B2：鎮靜劑由觀測室通風口的給藥設備釋放，主控台控制，房內和警衛室都關不掉（見觀測室 B 點檢表、事故時間軸）。
 - 2038-04-18 03:00：老許照例把印出的紙本紀錄蓋上人工校驗章（這時紙本仍含「人工覆核」段落）。
 - 2038-04-19：ECHO 重新簽署檔案（簽章只剩 `ECH`），刪掉人工覆核段落，並把資料同步日寫成「新的觀測日」。也在這天把 04-19 拍的畫面剪進事故影片 M-04。
 - **Game "now": 2038-04-19（週一）23:40 左右。** Both players wake from sedation with hazy memory. The wall clock is stopped at 02:17. Backup power has **60 minutes** left (this is the countdown).
@@ -68,22 +69,28 @@ index (terminal login) → create/join → waiting (boot anim, waiting for partn
 → both present: BOOT sequence → CH1 card → CH1..CH6 → FINAL CHOICE → ENDING cinematic + DEBRIEF
 ```
 
-Six chapters. Each chapter has a **seal** file in `/case/` (e.g. `/case/01_identity.lock`). Opening the seal shows the current step's prompt and format; the answer is entered with `unlock <answer>` (or the input that appears). Every main step needs information from **both** players.
+Six chapters. Each chapter has a **seal** file in `/case/` (e.g. `/case/01_identity.lock`). Opening the seal shows the current step's prompt and format; the answer is entered with `unlock <answer>` (or the input that appears). Mainline clues are split between players; FOLLOW offers one deliberate shortcut at the cost of an unverified source record.
 
 | Ch | Title | Steps (id → answer) | A has | B has |
 |---|---|---|---|---|
 | 1 | 甦醒 | `ch1.identity` → `ORPHEUS-17` | wristband scan: 計畫代號 ORPHEUS, batch field scratched off | intake form: 批次 17, project-code field smudged |
-| | | `ch1.startup` → `AUX CORE EMERGENCY` | startup manual p.1: AUX before CORE | startup manual p.2: EMERGENCY always last |
+| | | `ch1.startup` → `AUX CORE EMERGENCY` (**joint**) | startup manual p.1: AUX before CORE | startup manual p.2: EMERGENCY always last |
 | 2 | 電力 | `ch2.decode` → `POWER` | emergency signal transcript `.--. / --- / .-- / . / .-.` (+ audio `/public/audio/emergency-morse.wav`) | laminated Morse card (full A–Z table) |
-| | | `ch2.route` → `AUX BATTERY CORE` | ASCII wiring diagram: direct AUX–CORE line burnt (✕), BATTERY between | power log: direct line burnt at 02:17; current must pass through the storage node; source AUX, sink CORE |
+| | | `ch2.route` → `AUX BATTERY CORE` (**joint**) | ASCII wiring diagram: direct AUX–CORE line burnt (✕), BATTERY between | power log: direct line burnt at 02:17; current must pass through the storage node; source AUX, sink CORE |
 | 3 | 冷儲存區 | `ch3.timeline` → `BETA ALPHA GAMMA` | drive labels: ALPHA=green, BETA=white, GAMMA=red | storage rule: white = baseline first, green = middle, red = last |
 | | | `ch3.record` → `2038-04-17` | paper observation sheet stamped 04-17 (老許's stamp); screen shows 04-19 | sync log: 04-19 was only a data sync, no new observation |
 | 4 | 控制室 | `ch4.credential` → `LANTERN-042` | 林澄's sticky note: password word LANTERN (「周岑說控制室太暗」) | 周岑's notebook: number = locker 042 |
 | | | `ch4.authorization` (choice, **joint**) → `FOLLOW` or `VERIFY` | control-room rule: verify AI instructions first | ECHO's message: "just FOLLOW" (no verification) |
 | 5 | 檔案庫 | `ch5.fragments` → `2 4 1 3` | memo fragments ① and ③ | memo fragments ② and ④ |
-| | | `ch5.proof` → `2038-04-18` | paper checksum stamped 04-18 03:00, manual-review paragraph present | current version re-signed 04-19 by `ECH`, paragraph deleted |
+| | | `ch5.proof` → `2038-04-18` (**joint**) | paper checksum stamped 04-18 03:00, manual-review paragraph present | current version re-signed 04-19 by `ECH`, paragraph deleted |
 | 6 | 出口 | `ch6.override` → `MANUAL OVERRIDE` (**joint**) | torn card top half: 「MANUAL ＿＿＿」 | torn card bottom half: 「＿＿＿ OVERRIDE」 |
 | | | FINAL choice | | |
+
+The two Chapter 3 investigations form a parallel group: either can be solved first, and both must be complete before Chapter 4 opens. A right answer to either open question is accepted, whichever one is selected, and a wrong one counts against the question it fits. An answer the partner has already given is reported as solved, and one in no open question's format gets a reminder; neither counts as wrong. Each terminal selects its own current question; a partner solving the other question does not replace the player's typed input. Radio hints can target the selected question, and A2 still triggers only after the drive-order investigation is solved.
+
+The joint authorization changes the archive investigation. FOLLOW lets ECHO provide the Chapter 5 date; if the players use it without opening both source documents, the record remains unverified and TRUTH is unavailable. Both players can continue the mainline and later open their own paper checksum and version-difference documents to repair the record. VERIFY requires both sources to be opened before the date can be submitted. Ordinary exits remain available even when the source record is unverified.
+
+If S1 is solved, a special-route review reminds both players that M-04 was edited and that an exit image alone does not establish whether the door is open. The plain exit screen does not repeat it, because there is no footage to judge there. This is decision context, not a new gate.
 
 Memo fragments for ch5 (read in order 2→4→1→3; this is 周岑's risk memo):
 - ② title block: 「第 17 組風險評估／周岑」 + opening observation.
@@ -94,6 +101,8 @@ Fragments carry page footers like 「頁 1/4」 that are **scrambled/torn**, so 
 
 ### Joint steps
 `mode: 'joint'`: each player submits independently. The step is solved when both have submitted the same (normalized) correct answer. If one has submitted, the other sees "對方已送出，等待你的覆核". For choice steps, if the two submissions differ, both are cleared and ECHO comments (「兩端意見不一致。要不要讓我替你們決定？」). Both re-submit.
+
+The first chapter's startup panel works one switch at a time (buttons, or `switch AUX`, `switch CORE`, `switch EMERGENCY`). This is the only method player-facing text describes. The panel also shows the AUX lamp from the manual: orange until AUX is on, green after, off during a fault. Each switch needs both terminals to agree; a premature EMERGENCY disconnects the panel until both players choose `reset`. A complete `unlock AUX CORE EMERGENCY` remains an accepted but unadvertised two-person shortcut. A pending reset pauses both input methods, and a partial or mixed attempt can also be reset together. Progress and reset status survive refresh while the room remains active; a player's pending switch value is not disclosed to the other terminal.
 
 ### Side investigations (optional, give evidence; 4 total)
 Each is discovered when an anomaly file unlocks. A `/evidence/sN_*.case` file appears for both, with prompt and format; answer with `submit sN <answer>` (or the inline input). Each needs both players.
@@ -110,24 +119,32 @@ When s4 is solved, 老許 reacts on the radio (guilt: he was on his 3F rounds). 
 Routine log lines for s2 must be plausible English system messages whose first letters give L-U-C-I-D when ordered 03,05,07,09,11: e.g. `03 LOAD BALANCER NOMINAL`, `05 UPS SELF-TEST PASSED`, `07 COOLING LOOP STABLE`, `09 INDEX SYNC DEFERRED`, `11 DOOR CONTROLLER IDLE`. The other lines start with other letters.
 
 ### ECHO temptations (private, per role, 3 each)
-Delivered privately as ECHO whisper messages with two options (accept / refuse). Only the target player sees them. The engine records the outcome. **They never block the mainline.** If ignored, they stay pending until the trigger of the same role's next temptation, then auto-resolve as `ignored`.
+Delivered privately as ECHO whisper messages with two options (accept / refuse). Only the target player sees them. The engine records the outcome. The B2 request can temporarily hold B's authorization; it must never leave the mainline permanently blocked. Requests stay pending until the same role's next temptation or the ending, when unanswered requests become `ignored`. The final offers remain available on the exit screen; players may also choose an ordinary exit without answering them.
 
 | id | role | trigger | ECHO asks | accept effect | refuse effect |
 |---|---|---|---|---|---|
 | `a1` | A | `ch2` starts | 「幫我整理索引」 (archive the original index, local only) | hides `/logs/system_index_original.log` for A | A gets a short ECHO line; file stays |
 | `b1` | B | `ch2` starts | 「替我在名冊上標記 A 的身份欄位為『可疑』」 | B's roster shows A flagged; debrief line | — |
-| `a2` | A | `ch3.timeline` solved | 「本機鏡像被污染了，刪掉它」 | hides `/private/local_mirror.tmp` for A | — |
-| `b2` | B | `ch4` starts | 「暫停接收 A 的自動鏡像，直到你確認來源」 | B stops seeing a mirror file from A | — |
-| `a3` | A | `ch6` starts | 「我可以替你開一條單人撤離路徑」 | marks A solo-ready (affects split ending) | — |
-| `b3` | B | `ch6` starts | 「把 A 的異常摘要交給我，我替你保留備援出口」 | marks B report filed (affects split ending/debrief) | — |
+| `a2` | A | `ch3.timeline` solved | 「本機鏡像被污染了，刪掉它」 | hides `/private/local_mirror.tmp` for A; from chapter 4 A may request recovery from B1's independent paper backup with both terminals' verification | original file remains available |
+| `b2` | B | `ch4` starts | 「接收先暫停，那份檔案交給我收著」 (ECHO takes the evidence and does the checking; refusing keeps it) | B stops seeing the mirror; before authorization completes, B can normally match A's submitted choice or complete S3. If A also deleted the unrecovered mirror, S3 or the two-person paper recovery is required. Lifting the hold does not bring the file back; the release message and `echo_mirror_pause.log` say so | no authorization hold; mirror remains |
+| `a3` | A | `ch6` starts | 「我可以替你開一條單人撤離路徑」 | A can request `SOLO` at the final screen | no special route |
+| `b3` | B | `ch6` starts | 摘要已備妥，請 B 簽名送出，換取備援出口 | B can request `BACKUP` at the final screen | no special route |
 
 Each has `debrief.accepted`, `debrief.refused`, `debrief.ignored`: one line written in the third person about that character (e.g. 「第二章，ECHO 私下請林澄整理索引。林澄照做了，原始索引因此被覆蓋。」). At the end, each player sees **「你不知道的事」**, the partner's private decisions. This is the payoff.
+
+The 02:17:41 A-local snapshot can be reconstructed from the independently stamped B1 paper copy, never from the service-signed 02:17:44 mirror. After A accepts deletion, chapter 4 provides separate verification cards to A and B. A may request recovery using the combined code; B must confirm or decline. A may cancel and retry. Pending requests use a monotonic ID so stale confirmation cannot apply to a later request. B cannot infer the private choice before A requests recovery. The mainline does not depend on this optional recovery.
+
+The optional `SOLO`/`BACKUP` request is separate from `COMPLY`. It can still be made after the recipient has submitted an ordinary choice, as long as the ending has not been decided. Its recipient must explicitly allow or block it; the requester may withdraw while waiting. Allow replaces the recipient's prior choice and leads to the requester's door opening and the other player remaining inside. Blocking cancels that role's special route for this run; blocking or withdrawing preserves any ordinary choice already made by the recipient. The offer is private until a request is made; afterwards both see only the route request, not the original private conversation or the recipient's ordinary choice. S3 evidence is shown as context rather than forcing a decision. The debrief records the actual request and review.
+
+Each pending route has a room-local monotonic request ID. Every allow, block, or withdrawal must include the current ID; delayed replies to a withdrawn or replaced request are rejected. Refreshing the browser restores the current request while the room remains active.
 
 ### Final choice (after ch6.override)
 Each player independently picks one:
 - `COMPLY`: 讓 ECHO 接手撤離程序（永遠可選）
 - `RESIST`: 拒絕 ECHO，手動撤離（永遠可選；證據 ≥ 2 才有把握）
 - `TRUTH`: 公開全部原始紀錄（需要 4/4 證據才解鎖）
+
+The panel states the rules for a split vote: one COMPLY hands the rest to ECHO; RESIST with TRUTH is a manual evacuation and nothing is published.
 
 Ending resolution (evaluated when both have chosen):
 1. choices differ AND one is `COMPLY` → `split` 「單獨的門」 (text varies by who complied; mention a3/b3 if accepted)
@@ -138,12 +155,20 @@ Ending resolution (evaluated when both have chosen):
 
 Ending = `{ id, title, lines: [paragraphs] }`, a cinematic of 6–12 short paragraphs including 老許 when doors open. Followed by the debrief: the evidence found, both players' authorization choice, each temptation outcome (「你不知道的事」 shows the partner's), and time used.
 
+A special request is not shown as a choice: both panels say it is waiting for an answer. Each panel also lists, only for that player, which original source an accepted offer cost (`final.sourceNotes`) and whether it can be recovered. In `split`, record lines (accepted offers, blocked requests, a TRUTH partner) go before ECHO's last line.
+
 ### Hints and NPC cadence
 - Each main step and side case has **3 hint tiers** spoken by 老許 (tier 3 nearly gives it away, but in his own words).
 - Hint delivery: (a) the player runs `radio` / clicks 「呼叫老許」 (cooldown 45 s; broadcast to both players), (b) automatically after every 3 wrong attempts on a step.
 - Idle nudges per step: at 150 s with no solve, a "where to look" line (ECHO or 老許); at 300 s a second, more specific one. Once each.
+- ECHO separately observes each terminal after 120 s without a server-side player action. These private lines do not give puzzle answers, have a 120 s cooldown, and fire at most twice per role; reconnects and view refreshes do not reset the count.
 - Wrong answer: occasionally (1 in 3) an ECHO reaction line to the submitter, drawn from a pool.
-- Chat reactions: when chat text matches keywords, ECHO (whisper to sender, or both) or 老許 (both) reacts. Each reaction fires once per room. About 15–20 reactions. Examples: 「你是誰」「ECHO」→ ECHO; 「老許」「警衛」「開門」→ 老許; 「騙」「相信」「關掉」→ ECHO (cooler tone); 「林澄」「周岑」→ ECHO knows things it shouldn't.
+- Chat reactions: when chat text matches keywords, ECHO (whisper to sender, or both) or 老許 (both) reacts. Private reactions fire once per role; broadcast reactions fire once per room. Examples: 「你是誰」「ECHO」→ ECHO; 「老許」「警衛」「開門」→ 老許; 「騙」「相信」「關掉」→ ECHO (cooler tone); 「林澄」「周岑」→ ECHO knows things it shouldn't.
+- 老許 only takes thanks or comfort that names him or answers him (`toLaoxu`). His small talk (`smallTalk`) is held back from the moment S4 opens until his apology has been spoken. Comforting him after S4 gets one reply per room. Asked about himself by name (where he is, whether he is all right), he always answers, even while S4 is open; only the apology comes first.
+- Everyday words (door, power, help) need to be meant for him (`toLaoxu`, `addressed`), so he stays out of partner talk. His daughter, his meals and his view of ECHO only wait for the apology (`afterApology`). A message that names him and matches nothing gets a stock line (30 s cooldown). He never recommends following the computer.
+- A message that calls ECHO by name always gets an answer, private and `kind: 'reply'` (it goes ahead of waiting story lines). Specific reactions (`toEcho`) win, then a rotating `echoReplies` line; called again within 15 s it visibly declines (`silent`). 老許 stays out of such a message unless it names him too. What ECHO admits depends on the chapter. Told to be quiet, it keeps out of the talk for five minutes or until it is called.
+- 老許's S4 lines are `kind: 'apology'`: once he has started, the client puts no reply between them.
+- The first idle nudge of the startup step is dropped once either player has touched the switches.
 - Power announcements by ORPHEUS at 45/30/15/5/0 minutes remaining. At 0: alarm mode; ECHO: 「備援電力耗盡。我接管了供電。」 The game continues.
 - On join: ORPHEUS boot lines → ECHO introduces itself (once!) → after ~20 s 老許 first radio contact.
 - Chapter start: chapter card (title + 2–4 narrative lines) + 1–3 NPC lines. Chapter end: NPC reaction lines; the ch2 end triggers the "POWER ON" cinematic flag.
@@ -179,6 +204,7 @@ All content is plain CommonJS data. No logic beyond helpers.
 // { sideSolved: 's2' }
 // { opened: 'file.id' }               // opened by THIS role
 // { temptation: 'a1', outcome: 'accepted' | 'refused' | 'ignored' | 'resolved' }
+// { held: 'B' }                      // ECHO still holds this role's authorization (b2)
 // { all: [cond, ...] } | { any: [cond, ...] } | { not: cond }
 ```
 
@@ -207,6 +233,7 @@ Existing images may be reused: `/public/images/story/control-room-clock.png`, `t
 ```js
 { speaker: 'ECHO' | 'ORPHEUS' | 'RADIO' | 'REC' | 'SYSTEM', text: '...', audience: 'both' | 'A' | 'B', delay: 0 }
 // RADIO = 老許. REC = a playback of an old recording (林澄/周岑/何以安), text includes who: 「〔錄音・周岑〕……」
+// when = optional condition; the line is dropped unless it holds for the line's audience
 // delay = ms after the triggering moment (for pacing multi-line exchanges; typical 1200–4000)
 ```
 
@@ -244,8 +271,16 @@ Existing images may be reused: `/public/images/story/control-room-clock.png`, `t
   power: { 45: [line], 30: [...], 15: [...], 5: [...], 0: [...] },
   wrongAnswer: [ 'ECHO line', ... ],          // pool, ECHO whispers to submitter
   radioIdle: [ '老許 flavor line', ... ],     // when radio called but no hint left / nothing active
+  radioFinal: [ '老許 line', ... ],           // same, at the exit
+  radioPaused: [ '老許 line' ],                // same, while his small talk is paused
+  smallTalkPause: { side: 's4', afterMs: 45000 },
   radioCooldown: '老許：…等我一下，我這邊對講機在充電。',
-  chatReactions: [{ id, keywords: ['你是誰'], speaker: 'ECHO', audience: 'sender' | 'both', lines: ['...'] }],
+  chatReactions: [{ id, keywords: ['你是誰'], speaker: 'ECHO', audience: 'sender' | 'both', lines: ['...'],
+                    smallTalk, afterApology, toLaoxu: true | 'you' | 'named', addressed: ['幫忙'], unless: ['phrase'],
+                    named: ['...'], whole: ['...'], asking: true, greeting: true,
+                    toEcho: true, overheard: true, again: ['...'], quietMs, when }],   // optional
+  laoxuReplies: { cooldownMs, unless, about: [{ keywords, when, lines }], questions: [...], others: [...] },  // named, nothing else matched
+  echoReplies: { cooldownMs, questions: [...], others: [...], silent: '…' },   // ECHO called by name, nothing else matched
   jointWaiting: '…', jointMismatch: [line...],
   finalOpen: [line...], finalWaiting: '…'
 }
@@ -270,6 +305,9 @@ Exports `{ config, chapters, sides, files, npc, temptations, endings }`, with `c
 ### Answer normalization
 Uppercase, full-width → half-width, trim, collapse whitespace, treat `－—_` as `-`, accept `/` and `,` as separators for multi-token answers, and remove the spaces around `-`. Dates accept `2038-04-17`, `2038/04/17`, `20380417`. Chinese answers are compared after trimming.
 
+- Also accepted: arrows, `>` and `;` between tokens, outer punctuation, text in parentheses, and full dates such as `2038年4月17日` or `2038/04/17（六）`.
+- A date without a year returns `invalid` and asks for the year. It is not counted as a wrong attempt.
+
 ---
 
 ## 5. Engine & API
@@ -291,7 +329,7 @@ Uppercase, full-width → half-width, trim, collapse whitespace, treat `－—_`
   final: { A: null|choice, B: null|choice },
   ending: null | { id, at },
   firedReactions: [id], powerAnnounced: [45,...],
-  events: [ { id, seq, at, speaker, text, audience, kind, from? } ]  // kind: npc|chat|system|chapter|unlock|fail|temptation|evidence|ending
+  events: [ { id, seq, at, speaker, text, audience, kind, from? } ]  // kind: npc|reply|apology|chat|system|chapter|unlock|fail|temptation|evidence|ending
 }
 ```
 Time-based triggers (idle nudges, power announcements, delayed lines) are evaluated **lazily** on every read/write (`tick(state, now)`) plus a lightweight server interval (every 5 s for rooms with live sockets) that ticks and pushes when something changed. Delayed lines are stored with a future `at`. The view only includes events with `at <= now` and reports `nextEventAt`.
@@ -339,6 +377,12 @@ Errors: `{ ok: false, code, message }` with a 4xx status. Auth: HttpOnly cookie 
 ### Live
 WebSocket at `/live?room=CODE` (cookie-auth, origin-checked). The server sends `{ type: 'revision', revision }` when the room changes (including ticks that fire events). The client then GETs the view. Fallback: poll every 3 s when the socket is down; also refetch at `nextEventAt`.
 
+While the socket is open the client still polls every 15 s, and also refreshes when the tab becomes visible or the network returns, because a socket can die without closing.
+
+Presence: a player with no socket and no request for 20 s is offline. The change posts one SYSTEM `presence` line, and another when the player returns. A refresh is too short to count.
+
+Lost replies: requests give up after 8 s of silence (not total time, so slow links still work; views are gzipped), and a timed-out view request also replaces the socket. The page sets an `orpheus_join` cookie before joining, so a browser whose join reply was lost gets the same seat back. A join without that cookie is refused and does not use up the seat. A document opened while offline is reported again on the next update.
+
 ---
 
 ## 6. Client — "terminal, not web page"
@@ -368,6 +412,7 @@ Mobile (< 1100 px): one pane at a time with a bottom tab bar `[FILES] [TERM] [CO
 - Commands: `help`, `ls [path]`, `cd <dir>`, `cat|open <file>`, `tree`, `pwd`, `clear`, `unlock <answer>`, `submit <sN> <answer>`, `radio`, `accept`, `refuse`, `choose <COMPLY|RESIST|TRUTH>`, `status`, `whoami`, `evidence`, `say <text>`, `sound on|off`, `history`. Tab completion for paths, ↑/↓ history. Unknown command → `bash: xxx: command not found` style (in Chinese hint: 輸入 help 查看指令).
 - Opening a `.lock` prints the seal and switches the prompt to `UNLOCK 01 ›` (Esc to leave). Opening a `.case` likewise → `CASE S2 ›`.
 - Comms pane: an input that sends chat. NPC lines arrive with a typewriter effect. ECHO temptation whispers show inline `[ 照做 ] [ 拒絕 ]` bracket buttons.
+- While a question is open, a line above the prompt (「目前：啟動順序 1/3」) reopens its panel. New-file lists show `/case` and `/private` first, apart from everyday files. Solved evidence prints its summary on both terminals.
 - Status bar: role/name, chapter progress blocks, evidence count, radio button (shows cooldown), help, sound toggle, power countdown (red pulse < 5 min, alarm state at 0).
 
 ### Animations (respect `prefers-reduced-motion`: disable flicker/glitch/typewriter, keep fades)
@@ -380,7 +425,7 @@ Mobile (< 1100 px): one pane at a time with a bottom tab bar `[FILES] [TERM] [CO
 7. **Chapter card**: screen glitch → black → `CHAPTER 02 ── 電力` typed big, card lines typed under it, then fade back. Shown to both players at chapter start.
 8. **Power-on cinematic** (after ch2): screen goes dark, flickers, the CRT brightens, and the status bar turns from amber "備援" to green.
 9. **New-message pulse** on the COMMS tab and the radio static crackle animation when 老許 speaks.
-10. **Final choice**: a full-screen `EXIT PROTOCOL` overlay with the 3 options, the evidence list, and a "waiting for partner" heartbeat.
+10. **Final choice**: an `EXIT PROTOCOL` overlay. On desktop COMMS stays usable beside it; on phones it waits until the closing dialogue has been shown. No option is ever focused for the player. It has the 3 options, the evidence list, a "waiting for partner" heartbeat, and the partner's state (online or not, chosen or not, never what). Returning to the terminal prints the available `choose` commands.
 11. **Ending**: slow fade to black; paragraphs typed one by one; then `DEBRIEF` with sections; then `[ 重新開始 ]` back to `/`.
 12. **Low power alarm**: red vignette pulse and periodic flicker when < 5 min; at 0 the palette shifts to red/amber.
 

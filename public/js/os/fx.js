@@ -1,7 +1,7 @@
 // Visual effects: typewriter, decrypt scramble, boot, CRT power-on,
 // ACCESS GRANTED / DENIED, chapter card and the power-on cinematic.
 // Full-screen effects run one at a time through a small queue.
-import { el, sleep, reducedMotion, bigTextNode, pad2 } from './util.js';
+import { el, sleep, reducedMotion, bigTextNode, pad2, punctuationPause } from './util.js';
 import { sound } from './sound.js';
 
 const GLYPHS = '#%&@$*+=<>/\\|{}[]?!01ABCDEFXZ░▒▓█▚▞';
@@ -48,8 +48,11 @@ export function createSkip({ swallowKeys = true } = {}) {
   let resolvers = [];
   const trigger = event => {
     if (event && event.type === 'keydown') {
-      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(event.key)) return;
-      if (swallowKeys && !isTextField(event.target) && (event.key === 'Enter' || event.key === ' ')) {
+      if (event.isComposing || event.keyCode === 229) return; // still choosing characters
+      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+      // Enter closes the card; it must not also send the half-written line
+      // hidden behind it. Letters still reach the field.
+      if (swallowKeys && (event.key === 'Enter' || (event.key === ' ' && !isTextField(event.target)))) {
         event.preventDefault();
       }
     }
@@ -104,6 +107,23 @@ export function typewrite(node, text, { speed = 18, skip = null, onChar = null }
   });
 }
 
+// Spoken typing: per-character speed plus punctuation pauses (chapter cards).
+export async function speakInto(node, text, { speed = 35, skip = null } = {}) {
+  const full = String(text ?? '');
+  if (reducedMotion || (skip && skip.skipped)) {
+    node.textContent = full;
+    return;
+  }
+  for (let i = 0; i < full.length; i += 1) {
+    if (skip && skip.skipped) break;
+    node.textContent = full.slice(0, i + 1);
+    const wait = speed + punctuationPause(full, i);
+    if (skip) await skip.wait(wait);
+    else await sleep(wait);
+  }
+  node.textContent = full;
+}
+
 // Random glyphs that resolve into `text` from left to right.
 export function scramble(node, text, { duration = 650 } = {}) {
   const full = String(text ?? '');
@@ -140,6 +160,8 @@ function layer() {
 
 function overlay(className) {
   const node = el('div', { class: `fx-overlay ${className}`, role: 'presentation' });
+  // Clicking to skip must not take the keyboard away from the player's field.
+  node.addEventListener('mousedown', event => event.preventDefault());
   layer().append(node);
   return node;
 }
@@ -194,7 +216,7 @@ document.addEventListener('visibilitychange', () => {
 export async function bootSequence({ role, revealTarget }) {
   const node = overlay('fx-boot');
   const pre = el('pre', { class: 'boot-text', 'aria-hidden': 'true' });
-  const hint = el('div', { class: 'boot-skip', text: '按任意鍵略過' });
+  const hint = el('div', { class: 'boot-skip', text: '按任意鍵或點擊略過' });
   node.append(pre, hint);
   const skip = createSkip();
   sound.hum();
@@ -240,9 +262,10 @@ export async function bootSequence({ role, revealTarget }) {
       await typewrite(span, text, { speed: 6, skip });
       return span;
     };
-    const bar = await barLine(`載入受試者終端 ${role || ''}… [${'░'.repeat(24)}]   0%`);
-    for (let i = 1; i <= 24; i += 1) {
-      bar.textContent = `載入受試者終端 ${role || ''}… [${'█'.repeat(i)}${'░'.repeat(24 - i)}] ${String(Math.round((i / 24) * 100)).padStart(3)}%`;
+    const BAR = window.innerWidth < 520 ? 14 : 24;
+    const bar = await barLine(`載入受試者終端 ${role || ''}… [${'░'.repeat(BAR)}]   0%`);
+    for (let i = 1; i <= BAR; i += 1) {
+      bar.textContent = `載入受試者終端 ${role || ''}… [${'█'.repeat(i)}${'░'.repeat(BAR - i)}] ${String(Math.round((i / BAR) * 100)).padStart(3)}%`;
       await skip.wait(45 + Math.random() * 60);
     }
     await skip.wait(380);
@@ -296,20 +319,21 @@ export async function chapterCard({ number, title, subtitle, lines = [], sealPat
   const big = el('div', { class: 'card-big' });
   const sub = el('div', { class: 'card-sub' });
   const body = el('div', { class: 'card-lines' });
-  node.append(big, sub, body, el('div', { class: 'boot-skip', text: '按任意鍵繼續' }));
+  const next = sealPath ? el('div', { class: 'card-seal', text: `${number > 1 ? '下一道' : '第一道'}封條：cat ${sealPath}` }) : null;
+  node.append(big, sub);
+  if (next) node.append(next);
+  node.append(body, el('div', { class: 'boot-skip', text: '按任意鍵或點擊繼續' }));
   const skip = createSkip();
   try {
     await skip.wait(380);
     await typewrite(big, `CHAPTER ${pad2(number)}`, { speed: 70, skip });
     await typewrite(sub, `── ${title || ''}${subtitle ? `  ${subtitle}` : ''}`, { speed: 45, skip });
     await skip.wait(350);
-    const all = [...lines];
-    if (sealPath) all.push(`› 封條在 ${sealPath}，輸入 cat ${sealPath} 開啟。`);
-    for (const text of all) {
+    for (const text of lines) {
       const p = el('p', { class: text.startsWith('›') ? 'card-seal' : '' });
       body.append(p);
-      await typewrite(p, text, { speed: 34, skip });
-      await skip.wait(380);
+      await speakInto(p, text, { speed: 35, skip });
+      await skip.wait(650);
     }
     await skip.wait(2400);
   } finally {
@@ -331,7 +355,7 @@ export async function powerOnCinematic(onSwitch) {
   node.classList.remove('lit');
   const text = el('pre', { class: 'power-text', 'aria-hidden': 'true' });
   node.append(text);
-  await typewrite(text, 'AUX ─── BATTERY ─── CORE\n\n主電源恢復 · MAIN BUS ONLINE', { speed: 28 });
+  await typewrite(text, 'AUX ─── BATTERY ─── CORE\n\n核心供電恢復 · CORE BUS ONLINE', { speed: 28 });
   await sleep(reducedMotion ? 300 : 900);
   if (onSwitch) onSwitch();
   if (screen && !reducedMotion) {
@@ -341,3 +365,11 @@ export async function powerOnCinematic(onSwitch) {
   sound.chime();
   await fadeOut(node, 700);
 }
+
+// While any full-screen effect covers the page (its fade included), Enter must
+// not send a half-written line hidden behind it. A key held down since then
+// must not send it either.
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  if (pending > 0 || event.repeat) event.preventDefault();
+}, true);

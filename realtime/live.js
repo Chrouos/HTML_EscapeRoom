@@ -34,6 +34,7 @@ function originAllowed(request, extraOrigins) {
 }
 
 function reject(socket, status, reason) {
+  socket.on('error', () => {}); // the caller may already be gone
   socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   socket.destroy();
 }
@@ -68,7 +69,17 @@ function attachLive({ server, store, allowedOrigins = configuredOrigins(), tickM
     }
   }
 
+  // Outside Express nothing else catches a throw, and one uncaught error would
+  // end the process and every room in it. Anyone can send an upgrade request.
   function onUpgrade(request, socket, head) {
+    try {
+      acceptUpgrade(request, socket, head);
+    } catch {
+      reject(socket, 400, 'Bad Request');
+    }
+  }
+
+  function acceptUpgrade(request, socket, head) {
     const url = new URL(request.url, 'http://placeholder');
     if (url.pathname !== LIVE_PATH) return reject(socket, 404, 'Not Found');
 
@@ -76,14 +87,19 @@ function attachLive({ server, store, allowedOrigins = configuredOrigins(), tickM
     const code = url.searchParams.get('room') || '';
     if (!isRoomCode(code) || !store.hasRoom(code)) return reject(socket, 404, 'Not Found');
     const token = parseCookieHeader(request.headers.cookie)[roomTokenCookieName(code)];
-    if (!store.roleFor(code, token)) return reject(socket, 401, 'Unauthorized');
+    const role = store.roleFor(code, token);
+    if (!role) return reject(socket, 401, 'Unauthorized');
 
     return wss.handleUpgrade(request, socket, head, (ws) => {
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });
       ws.on('message', () => {}); // clients only listen
-      ws.on('close', () => leave(code, ws));
-      ws.on('error', () => leave(code, ws));
+      const disconnect = store.connect(code, role);
+      ws.on('close', () => {
+        disconnect();
+        leave(code, ws);
+      });
+      ws.on('error', () => leave(code, ws)); // 'close' always follows
       join(code, ws);
       send(ws, store.getState(code).revision); // hello: current revision
     });

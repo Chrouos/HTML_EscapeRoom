@@ -1,6 +1,6 @@
 // The terminal pane: scrollback, prompt, input history, tab completion.
 // It knows nothing about the game; shell.js decides what a line means.
-import { el, sleep, reducedMotion } from './util.js';
+import { el, sleep, reducedMotion, stickToEnd } from './util.js';
 import { sound } from './sound.js';
 
 const MAX_LINES = 500;
@@ -8,11 +8,10 @@ const MAX_LINES = 500;
 export function createTerminal({ out, form, input, promptLabel, onLine, onComplete, onEscape }) {
   const history = [];
   let historyIndex = -1;
+  let shellPlaceholder = null; // kept while a seal asks for an answer
   let lineNumber = 0; // every output node gets data-n, handy for tests and debugging
 
-  function scrollToEnd() {
-    out.scrollTop = out.scrollHeight;
-  }
+  const { toEnd: scrollToEnd, follow } = stickToEnd(out);
 
   function trim() {
     while (out.childElementCount > MAX_LINES) out.firstElementChild.remove();
@@ -21,9 +20,10 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
   function append(node) {
     lineNumber += 1;
     node.dataset.n = String(lineNumber);
-    out.append(node);
-    trim();
-    scrollToEnd();
+    follow(() => {
+      out.append(node);
+      trim();
+    });
     return node;
   }
 
@@ -47,9 +47,15 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
   function setPrompt(text, mode = 'shell') {
     promptLabel.textContent = text;
     form.dataset.mode = mode;
+    if (mode === 'shell') input.placeholder = shellPlaceholder ?? input.placeholder;
+    else {
+      shellPlaceholder ??= input.placeholder;
+      input.placeholder = '輸入答案，按 Enter 送出';
+    }
   }
 
   function submitLine(raw, { echoed = false } = {}) {
+    scrollToEnd(); // the player's own command: show what it does
     const line = raw.replace(/\s+$/, '');
     if (!echoed) echo(line);
     if (line.trim()) {
@@ -67,6 +73,7 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
   let typeChain = Promise.resolve();
   function typeCommand(command) {
     typeChain = typeChain.then(async () => {
+      scrollToEnd();
       const text = el('span', { class: 't-echo-cmd' });
       append(el('div', { class: 't-line t-echo' },
         el('span', { class: 't-echo-prompt', text: promptLabel.textContent + ' ' }), text));
@@ -93,6 +100,8 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
   });
 
   input.addEventListener('keydown', event => {
+    // Arrow keys, Tab and Esc belong to the input method while composing.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       if (!history.length) return;
       event.preventDefault();
@@ -131,6 +140,8 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
   // Clicking empty terminal space focuses the prompt (unless selecting text).
   out.addEventListener('click', event => {
     if (window.getSelection && String(window.getSelection())) return;
+    // Most buttons print their result below; the audio player acts in place.
+    if (event.target.closest('button') && !event.target.closest('.frame-player')) scrollToEnd();
     if (event.target.closest('button, a, input, audio')) return;
     input.focus({ preventScroll: true });
   });
@@ -143,7 +154,18 @@ export function createTerminal({ out, form, input, promptLabel, onLine, onComple
     clear,
     setPrompt,
     typeCommand,
+    // Shell modes (notably the parallel investigation seal) need to move a
+    // player's unfinished answer between local prompts without reaching into
+    // the terminal DOM.  Keep this tiny API deliberately value-oriented so
+    // other terminal behaviour stays private.
+    getInputValue() {
+      return input.value;
+    },
+    setInputValue(value = '') {
+      input.value = String(value);
+    },
     scrollToEnd,
+    follow,
     focus() {
       input.focus({ preventScroll: true });
     },

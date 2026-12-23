@@ -140,6 +140,19 @@ export function bigTextNode(text, className = '') {
   return wrap;
 }
 
+// Extra pause (ms) after the character at index i, for "spoken" typing.
+// Only the end of a punctuation run pauses: 「……」 waits once, not twice.
+export const PUNCT_PAUSE = { comma: 150, stop: 350, ellipsis: 550, dash: 300 };
+export function punctuationPause(text, i) {
+  const c = text[i];
+  const next = text[i + 1];
+  if (c === '…') return next === '…' ? 0 : PUNCT_PAUSE.ellipsis;
+  if (c === '—') return next === '—' ? 0 : PUNCT_PAUSE.dash;
+  if ('。！？!?'.includes(c)) return next && '。！？!?」』'.includes(next) ? 0 : PUNCT_PAUSE.stop;
+  if ('，、,；;：:'.includes(c)) return PUNCT_PAUSE.comma;
+  return 0;
+}
+
 // Chinese-friendly label for a speaker tag.
 export const SPEAKER_LABEL = {
   ECHO: 'ECHO',
@@ -151,4 +164,47 @@ export const SPEAKER_LABEL = {
 
 export function onceKey(code, role, name) {
   return `orpheus:${code}:${role || 'x'}:${name}`;
+}
+
+// Keeps a scrolling log on its newest line, unless the reader has moved up.
+// New text also leaves a gap below, so only moving up counts as leaving. That
+// is read from the position itself, not only from scroll events: those arrive a
+// frame late, and a line typed letter by letter would win against the wheel.
+export function stickToEnd(node, onChange = () => {}) {
+  let atEnd = true;
+  let lastTop = 0;
+  let size = '';
+  const sizeOf = () => `${node.clientWidth}x${node.clientHeight}`;
+  const set = value => {
+    if (value === atEnd) return;
+    atEnd = value;
+    onChange(atEnd);
+  };
+  const check = () => {
+    if (node.scrollHeight - node.scrollTop - node.clientHeight < 8) set(true);
+    // A new size can move it too; the observer below handles that.
+    else if (node.scrollTop < lastTop - 1 && (!size || size === sizeOf())) set(false);
+    lastTop = node.scrollTop;
+  };
+  const toEnd = () => {
+    node.scrollTop = node.scrollHeight;
+    lastTop = node.scrollTop;
+    set(true);
+  };
+  // change: an edit that may itself move the position (removing old lines).
+  const follow = change => {
+    check();
+    if (typeof change === 'function') change();
+    if (atEnd) toEnd();
+    return atEnd;
+  };
+  node.addEventListener('scroll', check);
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => {
+      size = sizeOf();
+      if (atEnd) toEnd();
+      else lastTop = node.scrollTop;
+    }).observe(node);
+  }
+  return { toEnd, follow };
 }

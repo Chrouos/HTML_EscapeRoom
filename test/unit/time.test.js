@@ -85,7 +85,8 @@ test('delayed lines stay hidden until due, and nextEventAt points at them', () =
   assert.ok(game.view('A').events.some((event) => event.text.startsWith('ECHO-INTRO')));
   game.advance(20000);
   assert.ok(game.view('B').events.some((event) => event.text.startsWith('喂？聽得到嗎？')));
-  assert.equal(game.view('B').nextEventAt, null);
+  // After the scripted lines, the next wake-up is B's private idle observation.
+  assert.equal(game.view('B').nextEventAt, startedAt + 60000);
 });
 
 test('events are ordered by time, then sequence', () => {

@@ -95,3 +95,43 @@ test('real content: every authored NPC line reaches its audience', () => {
   }
   assert.deepEqual(missing, []);
 });
+
+test('ECHO changes its LUCID response after the s2 evidence is found', () => {
+  const content = loadRealContent();
+  const game = createTestGame(content);
+
+  game.act('A', { type: 'chat', text: 'LUCID' });
+  game.advance(10000);
+  const before = game.view('A').events.map((event) => event.text);
+  assert.ok(before.includes('這個詞……是誰先說的？'));
+  assert.ok(!game.view('B').events.some((event) => event.text === '這個詞……是誰先說的？'));
+
+  game.act('A', { type: 'submit', stepId: 'ch1.identity', value: 'ORPHEUS-17' });
+  game.act('A', { type: 'submit', stepId: 'ch1.startup', value: 'AUX CORE EMERGENCY' });
+  game.act('B', { type: 'submit', stepId: 'ch1.startup', value: 'AUX CORE EMERGENCY' });
+  assert.equal(game.act('A', { type: 'side', sideId: 's2', value: 'LUCID' }).status, 'correct');
+
+  game.act('B', { type: 'chat', text: '我們找到暗號了' });
+  game.advance(10000);
+  const afterB = game.view('B').events.map((event) => event.text);
+  assert.ok(afterB.includes('我知道你們已經找到 LUCID 了。'));
+  assert.ok(afterB.includes('那不是求救暗號，是我替你們留下的測試標記。你們把它當成警告，也會被記進紀錄。'));
+  assert.equal(game.view('A').events.filter((event) => event.text === '我知道你們已經找到 LUCID 了。').length, 0);
+});
+
+test('real mainline keeps the power route and archive proof genuinely two-person', () => {
+  const content = loadRealContent();
+  const route = content.chapters.flatMap((chapter) => chapter.steps).find((step) => step.id === 'ch2.route');
+  const proof = content.chapters.flatMap((chapter) => chapter.steps).find((step) => step.id === 'ch5.proof');
+  assert.equal(route.mode, 'joint');
+  assert.equal(proof.mode, 'joint');
+
+  const game = createTestGame(content);
+  game.act('A', { type: 'submit', stepId: 'ch1.identity', value: 'ORPHEUS-17' });
+  game.act('A', { type: 'submit', stepId: 'ch1.startup', value: 'AUX CORE EMERGENCY' });
+  game.act('B', { type: 'submit', stepId: 'ch1.startup', value: 'AUX CORE EMERGENCY' });
+  game.act('A', { type: 'submit', stepId: 'ch2.decode', value: 'POWER' });
+  assert.equal(game.act('A', { type: 'submit', stepId: 'ch2.route', value: 'AUX BATTERY CORE' }).status, 'waiting');
+  assert.equal(game.view('A').step.joint.partner, false);
+  assert.equal(game.act('B', { type: 'submit', stepId: 'ch2.route', value: 'AUX BATTERY CORE' }).status, 'correct');
+});

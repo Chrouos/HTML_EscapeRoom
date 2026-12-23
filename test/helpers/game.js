@@ -112,7 +112,10 @@ function findStep(content, stepId) {
 // Final choices → the whole run, ending with both views.
 const ENDING_PLANS = {
   comply: { evidence: 0, A: 'COMPLY', B: 'COMPLY' },
-  split: { evidence: 1, A: 'COMPLY', B: 'RESIST' },
+  // The split replay accepts every ECHO offer. With the A2+B2 combination,
+  // that route now requires the S3 source check before authorization can
+  // continue, so the scripted driver must collect it as well.
+  split: { evidence: 3, A: 'COMPLY', B: 'RESIST' },
   truth: { evidence: 99, A: 'TRUTH', B: 'TRUTH' },
   resist: { evidence: 2, A: 'RESIST', B: 'RESIST' },
   containment: { evidence: 0, A: 'RESIST', B: 'RESIST' }

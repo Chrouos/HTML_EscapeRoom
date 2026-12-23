@@ -13,6 +13,11 @@ export const DIR_LABEL = {
   '/evidence': '支線調查'
 };
 
+// Files the main line needs, as opposed to everyday staff paperwork.
+export function isKeyFile(path) {
+  return /^\/(case|private)\//.test(path);
+}
+
 function splitPath(path) {
   return String(path || '').split('/').filter(Boolean);
 }

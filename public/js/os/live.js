@@ -3,6 +3,7 @@
 // The only visible trace is a tiny glyph in the status bar.
 
 const POLL_MS = 3000;
+const SAFETY_POLL_MS = 15000; // a socket can die without ever closing
 const MIN_RETRY = 1000;
 const MAX_RETRY = 20000;
 
@@ -43,22 +44,26 @@ export function createLive({ code, onRevision, onStatus = () => {} }) {
       return;
     }
     let opened = false;
+    let ws;
     try {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${proto}//${location.host}/live?room=${encodeURIComponent(code)}`);
+      ws = new WebSocket(`${proto}//${location.host}/live?room=${encodeURIComponent(code)}`);
     } catch {
       startPolling();
       scheduleReconnect();
       return;
     }
-    socket.addEventListener('open', () => {
+    socket = ws;
+    ws.addEventListener('open', () => {
+      if (ws !== socket) return;
       opened = true;
       retryMs = MIN_RETRY;
       stopPolling();
       setStatus('live');
       onRevision(null); // catch up on anything missed while offline
     });
-    socket.addEventListener('message', event => {
+    ws.addEventListener('message', event => {
+      if (ws !== socket) return;
       try {
         const data = JSON.parse(event.data);
         if (data && data.type === 'revision') onRevision(data.revision ?? null);
@@ -66,17 +71,27 @@ export function createLive({ code, onRevision, onStatus = () => {} }) {
         // ignore malformed frames
       }
     });
-    socket.addEventListener('close', () => {
+    ws.addEventListener('close', () => {
+      if (ws !== socket) return; // replaced by reset()
       socket = null;
       if (stopped) return;
       startPolling();
       scheduleReconnect();
       if (!opened) setStatus('poll');
     });
-    socket.addEventListener('error', () => {
+    ws.addEventListener('error', () => {
       // close follows; nothing to show
     });
   }
+
+  const safetyTimer = setInterval(() => {
+    if (!pollTimer) onRevision(null);
+  }, SAFETY_POLL_MS);
+  const catchUp = () => {
+    if (document.visibilityState === 'visible') onRevision(null);
+  };
+  document.addEventListener('visibilitychange', catchUp);
+  window.addEventListener('online', catchUp);
 
   connect();
   // Until the socket confirms, keep the game moving.
@@ -85,8 +100,21 @@ export function createLive({ code, onRevision, onStatus = () => {} }) {
   }, 2500);
 
   return {
+    // A request timed out, so this socket is probably dead too. Its close
+    // handshake would hang as well: drop it and start over.
+    reset() {
+      if (stopped) return;
+      const dead = socket;
+      socket = null;
+      if (dead) dead.close();
+      startPolling();
+      scheduleReconnect();
+    },
     stop() {
       stopped = true;
+      clearInterval(safetyTimer);
+      document.removeEventListener('visibilitychange', catchUp);
+      window.removeEventListener('online', catchUp);
       stopPolling();
       clearTimeout(retryTimer);
       if (socket) socket.close();

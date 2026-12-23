@@ -4,9 +4,10 @@
 
 const express = require('express');
 const { isRoomCode } = require('../game/store');
-const { readRoomToken, setRoomToken } = require('../utils/cookies');
+const { readRoomToken, setRoomToken, readJoinKey, ensureJoinKey } = require('../utils/cookies');
 
 function renderIndex(response, status, error, prefillCode = null) {
+  ensureJoinKey(response.req, response); // the player may join from this page
   response.status(status).render('index', { error, prefillCode });
 }
 
@@ -18,7 +19,7 @@ function createPageRoutes({ store }) {
   const router = express.Router();
 
   router.get('/', (request, response) => {
-    const code = String(request.query.code || '');
+    const { code } = request.query;
     renderIndex(response, 200, null, isRoomCode(code) ? code : null);
   });
 
@@ -29,15 +30,22 @@ function createPageRoutes({ store }) {
   });
 
   router.post('/rooms/join', (request, response) => {
-    const code = String(request.body?.roomCode || '').trim();
-    if (!isRoomCode(code)) return renderIndex(response, 400, '房間代碼是 6 位數字。');
-    if (!store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code));
+    const typed = request.body?.roomCode;
+    const code = (typeof typed === 'string' ? typed : '').normalize('NFKC').replace(/\s+/g, '');
+    if (!isRoomCode(code)) return renderIndex(response, 400, '房間代碼是 6 位數字。', code.slice(0, 6) || null);
+    if (!store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code), code);
 
     // Already holding a seat in this room (e.g. a double submit): just go in.
     if (store.roleFor(code, readRoomToken(request, code))) return response.redirect(303, `/rooms/${code}`);
-    if (store.isFull(code)) return renderIndex(response, 409, '房間已滿。');
+    const joinKey = readJoinKey(request);
+    // Without cookies this browser could never prove it holds the seat, and
+    // nobody else could take it either.
+    if (!joinKey) {
+      return renderIndex(response, 400, '瀏覽器沒有帶上 cookie。請允許 cookie，再試一次。', code);
+    }
+    if (store.isFull(code) && !store.heldSeat(code, joinKey)) return renderIndex(response, 409, '房間已滿。');
 
-    const { token } = store.joinRoom(code);
+    const { token } = store.joinRoom(code, joinKey);
     setRoomToken(response, code, token);
     return response.redirect(303, `/rooms/${code}`);
   });
@@ -46,8 +54,14 @@ function createPageRoutes({ store }) {
     const { code } = request.params;
     if (!isRoomCode(code) || !store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code));
 
-    const role = store.roleFor(code, readRoomToken(request, code));
+    let role = store.roleFor(code, readRoomToken(request, code));
+    const held = role ? null : store.heldSeat(code, readJoinKey(request));
+    if (held) {
+      setRoomToken(response, code, held.token);
+      role = held.role;
+    }
     if (!role && store.isFull(code)) return renderIndex(response, 409, '房間已滿。');
+    if (!role) ensureJoinKey(request, response);
     return response.render('room', { code, role, needsJoin: !role });
   });
 

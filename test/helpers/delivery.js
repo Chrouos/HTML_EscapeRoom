@@ -57,6 +57,11 @@ function collectAuthoredLines(content) {
   return out;
 }
 
+// Some of 老許's reactions only answer messages meant for him.
+function chatFor(reaction) {
+  return `${reaction.toLaoxu ? '老許，' : ''}${reaction.toEcho ? 'ECHO，' : ''}${reaction.keywords[0]}${reaction.asking ? '嗎' : ''}`;
+}
+
 function collectSeen(game, seen) {
   game.advance(5 * 60000);
   for (const role of ['A', 'B']) {
@@ -74,7 +79,7 @@ function runDeliveryScripts(content) {
 
   const slow = createTestGame(content);
   for (const reaction of content.npc.chatReactions || []) {
-    slow.act('A', { type: 'chat', text: reaction.keywords[0] });
+    slow.act('A', { type: 'chat', text: chatFor(reaction) });
   }
   slow.advance(301000);
   let mismatched = false;
@@ -91,6 +96,13 @@ function runDeliveryScripts(content) {
       }
     }
   });
+  // Conditional chat reactions may only become eligible after a side case is
+  // solved (for example, ECHO changes its wording after LUCID is found).
+  // Replay each keyword once after the slow run so delivery coverage includes
+  // both sides of those authored branches.
+  for (const reaction of content.npc.chatReactions || []) {
+    slow.act('A', { type: 'chat', text: chatFor(reaction) });
+  }
   const powerMs = (content.config.powerMinutes || 60) * 60000;
   slow.advance(Math.max(0, slow.state.startedAt + powerMs - slow.clock.now()) + 60000);
   collectSeen(slow, seen);

@@ -8,14 +8,14 @@ const { otherRole, audienceIncludes } = require('./model');
 function buildView(model, state, role, now) {
   const partner = otherRole(role);
   const phase = model.phaseOf(state);
-  const { events, nextEventAt } = eventsView(state, role, now);
+  const { events, nextEventAt } = eventsView(model, state, role, now);
 
   return {
     code: state.code,
     revision: state.revision,
     serverNow: now,
     me: { role, name: model.nameOf(state, role) },
-    partner: { present: Boolean(state.players[partner]), name: model.nameOf(state, partner) },
+    partner: { present: Boolean(state.players[partner]) && !state.offline?.[partner], name: model.nameOf(state, partner) },
     phase,
     power: model.powerInfo(state, now),
     chapter: chapterView(model, state, phase),
@@ -25,6 +25,7 @@ function buildView(model, state, role, now) {
       state: chapterState(state, index)
     })),
     step: stepView(model, state, role, partner),
+    parallelSteps: parallelStepsView(model, state, role, partner),
     files: filesView(model, state, role),
     sides: sidesView(model, state, role),
     evidence: {
@@ -32,15 +33,19 @@ function buildView(model, state, role, now) {
       total: model.content.sides.length,
       items: model.evidenceItems(state)
     },
+    authorizationAudit: model.authorizationAudit(state),
+    mirrorRecovery: model.mirrorRecovery(state, role),
     temptation: temptationView(model, state, role),
     radio: { readyAt: state.radioReadyAt || 0 },
     events,
     nextEventAt,
     effects: { powerOn: model.powerOn(state) },
     final: phase === 'final' ? {
-      options: model.finalOptions(state),
+      options: model.finalOptions(state, role),
+      sourceNotes: model.sourceNotes(state, role),
       mine: state.final[role],
-      partnerChosen: Boolean(state.final[partner])
+      partnerChosen: Boolean(state.final[partner]),
+      pendingRoute: model.pendingRoute(state)
     } : null,
     ending: phase === 'ending' ? endingView(model, state, role, partner) : null
   };
@@ -69,10 +74,23 @@ function chapterView(model, state, phase) {
 }
 
 function stepView(model, state, role, partner) {
-  const step = model.currentStep(state);
+  return stepViewFor(model, state, role, partner, model.currentStep(state));
+}
+
+function parallelStepsView(model, state, role, partner) {
+  const steps = model.activeSteps(state);
+  if (!steps[0]?.parallelGroup) return [];
+  return steps.map((step) => stepViewFor(model, state, role, partner, step));
+}
+
+function stepViewFor(model, state, role, partner, step) {
   if (!step) return null;
   const chapter = model.currentChapter(state);
   const entry = state.joint[step.id];
+  const board = step.switchboard === true ? (state.switchboard || {
+    slot: 0, pending: { A: null, B: null }, batch: { A: false, B: false },
+    fault: null, reset: { A: false, B: false }
+  }) : null;
   return {
     id: step.id,
     title: step.title,
@@ -85,7 +103,17 @@ function stepView(model, state, role, partner) {
     attempts: state.attempts[step.id] || 0,
     joint: step.mode === 'joint'
       ? { mine: entry?.[role] != null, partner: entry?.[partner] != null }
-      : null
+      : null,
+    switchboard: board ? {
+      slot: board.slot,
+      total: 3,
+      mine: Boolean(board.pending?.[role] || board.batch?.[role]),
+      partner: Boolean(board.pending?.[partner] || board.batch?.[partner]),
+      fault: board.fault,
+      resetMine: Boolean(board.reset?.[role]),
+      resetPartner: Boolean(board.reset?.[partner]),
+      outcome: board.outcome || null
+    } : null
   };
 }
 
@@ -142,7 +170,7 @@ function temptationView(model, state, role) {
 
 // state.events only holds lines that are already due (scheduled ones wait in
 // state.scheduled), so seq order is display order.
-function eventsView(state, role, now) {
+function eventsView(model, state, role, now) {
   const events = state.events
     .filter((event) => audienceIncludes(event.audience, role) && event.at <= now)
     .map((event) => ({
@@ -154,11 +182,14 @@ function eventsView(state, role, now) {
       kind: event.kind,
       from: event.from,
       ref: event.ref,
+      private: event.audience === role,
       mine: event.from === role
     }));
   const future = (state.scheduled || [])
     .filter((entry) => audienceIncludes(entry.event.audience, role))
     .map((entry) => entry.at);
+  const observationAt = model.echoObservationAt(state, role, now);
+  if (observationAt != null) future.push(observationAt);
   return { events, nextEventAt: future.length > 0 ? Math.min(...future) : null };
 }
 
@@ -167,11 +198,15 @@ function temptationSummary(model, state, role) {
     .filter((temptation) => temptation.role === role && state.temptations[temptation.id])
     .map((temptation) => {
       const outcome = state.temptations[temptation.id].state;
+      let text = temptation.debrief?.[outcome] || '';
+      if (temptation.id === 'a2' && outcome === 'accepted' && state.mirrorRecovery?.restored) {
+        text += '之後兩端核對 B1 紙本核對卡，重建了 02:17:41 的原始鏡像。';
+      }
       return {
         id: temptation.id,
         title: temptation.title,
         outcome,
-        text: temptation.debrief?.[outcome] || ''
+        text
       };
     });
 }
@@ -188,9 +223,15 @@ function endingView(model, state, role, partner) {
       evidence: model.evidenceItems(state),
       authorization: { A: authorization, B: authorization },
       finalChoices: { A: state.final.A, B: state.final.B },
+      routeHistory: (state.finalRoute?.history || []).map((route) => ({
+        initiator: route.initiator,
+        kind: route.kind,
+        status: route.status
+      })),
       myChoices: temptationSummary(model, state, role),
       partnerSecrets: temptationSummary(model, state, partner),
-      durationMs: state.ending.at - state.startedAt
+      durationMs: state.ending.at - state.startedAt,
+      authorizationAudit: model.authorizationAudit(state)
     }
   };
 }

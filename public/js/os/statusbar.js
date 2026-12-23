@@ -5,7 +5,7 @@ import { sound } from './sound.js';
 
 const LOW_POWER_MS = 5 * 60000;
 
-export function createStatusBar({ top, bottom, onRadio, onHelp, onExit, onWhisper }) {
+export function createStatusBar({ top, bottom, onRadio, onHelp, onEvidence, onMirror, onExit, onWhisper }) {
   let view = null;
   let linkStatus = 'live';
 
@@ -20,15 +20,16 @@ export function createStatusBar({ top, bottom, onRadio, onHelp, onExit, onWhispe
 
   const who = el('span', { class: 'sb-item sb-who' });
   const chapter = el('span', { class: 'sb-item sb-chapter' });
-  const evidence = el('span', { class: 'sb-item sb-evidence' });
+  const evidence = el('button', { type: 'button', class: 'btn sb-item sb-evidence', onclick: () => onEvidence() });
   const radio = el('button', { type: 'button', class: 'btn sb-radio', onclick: () => onRadio() });
   const help = el('button', { type: 'button', class: 'btn sb-help', text: '[?]', 'aria-label': '說明', onclick: () => onHelp() });
   const soundBtn = el('button', { type: 'button', class: 'btn sb-sound', onclick: () => sound.setEnabled(!sound.enabled) });
   const whisper = el('button', { type: 'button', class: 'btn sb-whisper', text: 'ECHO 私訊 ●', hidden: true, 'aria-label': 'ECHO 私訊：前往 COMMS 回覆', onclick: () => onWhisper() });
+  const mirror = el('button', { type: 'button', class: 'btn sb-mirror', hidden: true, onclick: () => onMirror() });
   const exit = el('button', { type: 'button', class: 'btn sb-exit', text: '[ EXIT PROTOCOL ]', hidden: true, onclick: () => onExit() });
   const sep = () => el('span', { class: 'sb-sep', 'aria-hidden': 'true', text: '│' });
   bottom.replaceChildren(el('span', { class: 'sb-corner', 'aria-hidden': 'true', text: '└' }),
-    who, sep(), chapter, sep(), evidence, sep(), radio, whisper, exit, help, soundBtn,
+    who, sep(), chapter, sep(), evidence, sep(), radio, whisper, mirror, exit, help, soundBtn,
     el('span', { class: 'sb-fill', 'aria-hidden': 'true' }));
 
   function renderSound() {
@@ -76,16 +77,26 @@ export function createStatusBar({ top, bottom, onRadio, onHelp, onExit, onWhispe
       const blocks = chapters.map(c => (c.state === 'done' ? '■' : c.state === 'active' ? '▣' : '□')).join('');
       const ch = next.chapter;
       chapter.replaceChildren(
-        el('span', { class: 'sb-ch', text: ch ? `CH${ch.number} ${ch.title || ''}` : 'CH-' }),
+        el('span', { class: 'sb-ch', text: !ch ? 'CH-' : ch.id === 'final' ? `EXIT ${ch.title || ''}` : `CH${ch.number} ${ch.title || ''}` }),
         ' ',
         el('span', { class: 'sb-blocks', 'aria-label': `章節進度 ${chapters.filter(c => c.state === 'done').length}/${chapters.length}`, text: blocks })
       );
       const ev = next.evidence || { count: 0, total: 4 };
       evidence.textContent = `證據 ${ev.count}/${ev.total}`;
+      const openCases = (next.sides || []).filter(side => !side.solved).length;
+      evidence.setAttribute('aria-label', `證據 ${ev.count}/${ev.total}，${openCases} 個疑點可調查，點擊查看`);
+      evidence.title = openCases ? `${openCases} 個疑點可調查` : '查看調查與證據';
+      evidence.classList.toggle('has-open-cases', openCases > 0);
+      const recovery = next.mirrorRecovery || {};
+      mirror.hidden = !['available', 'pending'].includes(recovery.status);
+      mirror.textContent = recovery.status === 'pending' ? '[ 紙本核對 ● ]' : '[ 紙本備援 ]';
+      mirror.setAttribute('aria-label', recovery.status === 'pending' ? '紙本鏡像核對待處理' : '查看紙本鏡像備援');
       evidence.classList.toggle('has-evidence', ev.count > 0);
       exit.hidden = !(next.phase === 'final' && finalHidden);
-      whisper.hidden = !next.temptation;
       tick();
+    },
+    setWhisper(on) {
+      whisper.hidden = !on;
     },
     setLink(status) {
       linkStatus = status;

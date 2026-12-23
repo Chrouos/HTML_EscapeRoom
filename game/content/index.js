@@ -6,7 +6,7 @@ const config = {
   powerMinutes: 60,
   radioCooldownMs: 45000,
   nudgeMs: [150000, 300000],
-  autoHintEvery: 3,
+  autoHintEvery: 3, echoObservationAfterMs: 120000,
   names: { A: '林澄', B: '周岑' }
 };
 

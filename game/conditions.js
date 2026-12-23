@@ -4,7 +4,7 @@
 // ctx = { state, role }  — role is needed for { opened } conditions.
 
 const OUTCOMES = ['accepted', 'refused', 'ignored', 'resolved'];
-const KEYS = ['always', 'chapter', 'solved', 'sideSolved', 'opened', 'temptation', 'all', 'any', 'not'];
+const KEYS = ['always', 'chapter', 'solved', 'choice', 'sideSolved', 'opened', 'temptation', 'mirrorRestored', 'held', 'all', 'any', 'not'];
 
 function evaluate(cond, ctx) {
   // No condition means "always".
@@ -14,9 +14,15 @@ function evaluate(cond, ctx) {
   if (cond.always !== undefined) return cond.always === true;
   if (cond.chapter !== undefined) return state.chapter >= cond.chapter;
   if (cond.solved !== undefined) return Boolean(state.solved[cond.solved]);
+  if (cond.choice !== undefined) return state.solved[cond.choice.step]?.value === cond.choice.value;
   if (cond.sideSolved !== undefined) return Boolean(state.sides[cond.sideSolved]?.solved);
   if (cond.opened !== undefined) return Boolean(role && state.opened[role]?.includes(cond.opened));
   if (cond.temptation !== undefined) return temptationMatches(state.temptations[cond.temptation], cond.outcome);
+  if (cond.mirrorRestored !== undefined) {
+    return Boolean(cond.mirrorRestored) === Boolean(state.mirrorRecovery?.restored);
+  }
+  // ECHO still holds this role's authorization (accepted b2).
+  if (cond.held !== undefined) return Boolean(state.traps?.[cond.held]);
   if (cond.all !== undefined) return cond.all.every((child) => evaluate(child, ctx));
   if (cond.any !== undefined) return cond.any.some((child) => evaluate(child, ctx));
   if (cond.not !== undefined) return !evaluate(cond.not, ctx);
@@ -49,8 +55,15 @@ function checkCondition(cond, refs, where, errors) {
     errors.push(`${where}: chapter must be 1..${refs.maxChapter}`);
   }
   if (key === 'solved' && !refs.steps.has(value)) errors.push(`${where}: unknown step "${value}"`);
+  if (key === 'choice' && (!value || typeof value !== 'object' || !refs.steps.has(value.step) || typeof value.value !== 'string' || !value.value)) {
+    errors.push(`${where}: choice must reference a step and a non-empty value`);
+  }
   if (key === 'sideSolved' && !refs.sides.has(value)) errors.push(`${where}: unknown side "${value}"`);
   if (key === 'opened' && !refs.files.has(value)) errors.push(`${where}: unknown file "${value}"`);
+  if (key === 'mirrorRestored' && typeof value !== 'boolean') {
+    errors.push(`${where}: mirrorRestored must be a boolean`);
+  }
+  if (key === 'held' && !['A', 'B'].includes(value)) errors.push(`${where}: held must be A or B`);
   if (key === 'temptation') {
     if (!refs.temptations.has(value)) errors.push(`${where}: unknown temptation "${value}"`);
     if (!OUTCOMES.includes(cond.outcome)) errors.push(`${where}: temptation outcome must be one of ${OUTCOMES.join('/')}`);

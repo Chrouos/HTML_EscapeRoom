@@ -51,6 +51,17 @@ test('all / any / not', () => {
   assert.throws(() => evaluate({ weird: 1 }, ctx), /Unknown condition/);
 });
 
+test('mirrorRestored tracks the persisted recovery state', () => {
+  const state = makeState({ mirrorRecovery: { restored: false } });
+  assert.equal(evaluate({ mirrorRestored: false }, { state }), true);
+  assert.equal(evaluate({ mirrorRestored: true }, { state }), false);
+  state.mirrorRecovery.restored = true;
+  assert.equal(evaluate({ mirrorRestored: true }, { state }), true);
+  const errors = [];
+  checkCondition({ mirrorRestored: 'yes' }, { steps: new Set(), sides: new Set(), files: new Set(), temptations: new Set(), maxChapter: 7 }, 'mirror', errors);
+  assert.deepEqual(errors, ['mirror: mirrorRestored must be a boolean']);
+});
+
 test('checkCondition reports unknown references', () => {
   const refs = { steps: new Set(['ch1.identity']), sides: new Set(['s1']), files: new Set(['f']), temptations: new Set(['a1']), maxChapter: 7 };
   const errors = [];

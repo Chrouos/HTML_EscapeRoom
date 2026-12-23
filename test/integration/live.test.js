@@ -15,6 +15,7 @@ async function startedRoom() {
   const created = await a.fetch(url('/rooms'), { method: 'POST' });
   const code = created.headers.get('location').split('/').pop();
   const b = new CookieJar();
+  await b.fetch(url('/')); // the login page hands out the join key
   await b.fetch(url('/rooms/join'), {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -94,4 +95,25 @@ test('foreign origins, missing cookies and unknown rooms are rejected', async ()
   await assert.rejects(connect(code, a, { origin: 'http://evil.example' }), { status: 403 });
   await assert.rejects(connect(code, null), { status: 401 });
   await assert.rejects(connect('999999', a), { status: 404 });
+});
+
+test('a malformed upgrade address is refused and the server survives', async () => {
+  const net = require('node:net');
+  for (const target of ['//', 'http://[']) {
+    const reply = await new Promise((resolve, reject) => {
+      const socket = net.connect(server.port, '127.0.0.1', () => socket.write(
+        `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`));
+      socket.on('data', (data) => resolve(String(data)));
+      socket.on('error', reject);
+    });
+    assert.match(reply, /^HTTP\/1\.1 400/);
+  }
+  assert.equal((await fetch(url('/'))).status, 200);
+});
+
+test('a multi-byte seat cookie is refused and the server survives', async () => {
+  const { code } = await startedRoom();
+  const jar = new CookieJar().set(`orpheus_${code}`, '你'.repeat(32));
+  await assert.rejects(connect(code, jar), (error) => error.status === 401);
+  assert.equal((await fetch(url('/'))).status, 200);
 });

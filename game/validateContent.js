@@ -68,6 +68,7 @@ function validateContent(content) {
       const audiences = allowSender ? [...AUDIENCES, 'sender'] : AUDIENCES;
       if (line.audience && !audiences.includes(line.audience)) error(`${at}: bad audience "${line.audience}"`);
       if (line.delay != null && !(typeof line.delay === 'number' && line.delay >= 0)) error(`${at}: delay must be a number >= 0`);
+      condition(line.when, `${at}.when`);
       if (line.text.length > NPC_LINE_LIMIT) warn(`${at}: ${line.text.length} chars (limit ${NPC_LINE_LIMIT})`);
     });
   }
@@ -100,12 +101,37 @@ function validateContent(content) {
     if (!files.some((file) => file.kind === 'lock' && file.sealFor === chapter.id)) {
       error(`${where}: no seal file (kind 'lock', sealFor '${chapter.id}')`);
     }
+
+    const parallelGroups = new Map();
+    chapter.steps.forEach((step, stepIndex) => {
+      if (step.parallelGroup === undefined) return;
+      if (typeof step.parallelGroup !== 'string' || step.parallelGroup.trim() === '') {
+        error(`step ${step.id}: parallelGroup must be a non-empty string`);
+        return;
+      }
+      const indexes = parallelGroups.get(step.parallelGroup) || [];
+      indexes.push(stepIndex);
+      parallelGroups.set(step.parallelGroup, indexes);
+    });
+    for (const [group, indexes] of parallelGroups) {
+      if (indexes.length < 2) {
+        error(`${where}: parallelGroup "${group}" needs at least 2 steps`);
+        continue;
+      }
+      if (indexes.at(-1) - indexes[0] + 1 !== indexes.length) {
+        error(`${where}: parallelGroup "${group}" steps must be contiguous`);
+      }
+    }
   });
 
   steps.forEach((step) => {
     const where = `step ${step.id}`;
     if (!step.title || !step.prompt) error(`${where}: needs title and prompt`);
     if (step.mode && !['single', 'joint'].includes(step.mode)) error(`${where}: bad mode "${step.mode}"`);
+    if (step.switchboard && (step.id !== 'ch1.startup' || step.mode !== 'joint' || step.kind !== 'answer'
+      || !Array.isArray(step.answers) || !step.answers.includes('AUX CORE EMERGENCY'))) {
+      error(`${where}: switchboard requires the joint startup step and its expected sequence`);
+    }
     if (step.kind === 'choice') {
       if (!Array.isArray(step.choices) || step.choices.length < 2) error(`${where}: choice step needs choices`);
       const answers = [...(step.answers || [])].sort().join('|');
@@ -124,6 +150,15 @@ function validateContent(content) {
     if (!Array.isArray(step.nudges) || step.nudges.length !== 2) error(`${where}: needs exactly 2 nudges`);
     else checkLines(step.nudges, `${where}.nudges`);
     checkLines(step.onSolve, `${where}.onSolve`);
+    if (step.onSolveWhen !== undefined && !Array.isArray(step.onSolveWhen)) {
+      error(`${where}.onSolveWhen: must be an array`);
+    } else {
+      (step.onSolveWhen || []).forEach((variant, index) => {
+        if (!variant || !variant.when) error(`${where}.onSolveWhen[${index}]: needs when condition`);
+        else condition(variant.when, `${where}.onSolveWhen[${index}].when`);
+        checkLines(variant?.lines, `${where}.onSolveWhen[${index}].lines`);
+      });
+    }
   });
 
   // ---------- sides ----------
@@ -207,6 +242,9 @@ function validateContent(content) {
     }
     if (!ending.title) error(`ending ${id}: missing title`);
     if (!Array.isArray(ending.lines) || ending.lines.length === 0) error(`ending ${id}: needs lines`);
+    if (ending.routeLines !== undefined && (!Array.isArray(ending.routeLines) || ending.routeLines.length === 0)) {
+      error(`ending ${id}: routeLines must be a non-empty array`);
+    } else if (ending.routeLines) checkLines(ending.routeLines, `ending ${id}.routeLines`);
   }
   if (endings.split && (!endings.split.variants?.aComplied || !endings.split.variants?.bComplied)) {
     error('ending split: needs variants.aComplied and variants.bComplied');
@@ -223,6 +261,30 @@ function validateContent(content) {
     if (!npc[key] || (Array.isArray(npc[key]) && npc[key].length === 0)) error(`npc.${key}: needs lines`);
     checkLines(npc[key], `npc.${key}`);
   }
+  checkLines(npc.mirrorRecovered, 'npc.mirrorRecovered');
+  checkLines(npc.radioFinal, 'npc.radioFinal');
+  checkLines(npc.radioPaused, 'npc.radioPaused');
+  if (npc.laoxuReplies) {
+    for (const pool of ['questions', 'others']) {
+      if (!npc.laoxuReplies[pool]?.length) error(`npc.laoxuReplies.${pool}: needs lines`);
+      checkLines(npc.laoxuReplies[pool], `npc.laoxuReplies.${pool}`);
+    }
+    for (const entry of npc.laoxuReplies.about || []) {
+      if (!entry.keywords?.length || !entry.lines?.length) error('npc.laoxuReplies.about: needs keywords and lines');
+      checkLines(entry.lines, 'npc.laoxuReplies.about');
+    }
+    if (!(npc.laoxuReplies.cooldownMs > 0)) error('npc.laoxuReplies: needs cooldownMs');
+  }
+  if (npc.echoReplies) {
+    for (const pool of ['questions', 'others', 'silent']) {
+      if (!npc.echoReplies[pool]?.length) error(`npc.echoReplies.${pool}: needs lines`);
+      checkLines([].concat(npc.echoReplies[pool] || []), `npc.echoReplies.${pool}`);
+    }
+    if (!(npc.echoReplies.cooldownMs > 0)) error('npc.echoReplies: needs cooldownMs');
+  }
+  if (npc.smallTalkPause && !refs.sides.has(npc.smallTalkPause.side)) {
+    error(`npc.smallTalkPause: unknown side "${npc.smallTalkPause.side}"`);
+  }
   for (const key of ['radioCooldown', 'jointWaiting', 'finalWaiting']) {
     if (!npc[key]) error(`npc.${key} missing`);
   }
@@ -235,7 +297,9 @@ function validateContent(content) {
     if (!Array.isArray(reaction.keywords) || reaction.keywords.length === 0) error(`${where}: needs keywords`);
     if (!SPEAKERS.includes(reaction.speaker)) error(`${where}: unknown speaker "${reaction.speaker}"`);
     if (!['sender', 'both'].includes(reaction.audience)) error(`${where}: audience must be sender or both`);
+    condition(reaction.when, `${where}.when`);
     checkLines(reaction.lines, `${where}.lines`);
+    checkLines(reaction.again, `${where}.again`);
   });
 
   // ---------- answers in file bodies ----------

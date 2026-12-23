@@ -13,7 +13,7 @@
     <div class="login-lines">
       <p class="t-dim" data-type>ORPHEUS FACILITY OS 3.8 · 設施節點 07 · B2 觀測區</p>
       <p data-type>收到連線請求 · 房號 <%= code %></p>
-      <p data-type>這具終端還沒有登記。確認後，你會以受試者 B 的身分進入觀測室 B。</p>
+      <p data-type>這台終端機還沒有登記。確認後，你會以受試者 B 的身分進入觀測室 B。</p>
     </div>
     <nav class="login-menu" aria-label="加入房間" data-reveal>
       <form method="post" action="/rooms/join">
@@ -37,6 +37,7 @@
       <section id="pane-term" class="pane pane-term" aria-labelledby="term-title">
         <h2 class="pane-title" id="term-title"><span>TERMINAL</span></h2>
         <div id="term-out" class="term-out" role="log" aria-label="終端輸出"></div>
+        <button type="button" id="term-now" class="btn term-now" title="重新打開目前的題目" hidden></button>
         <form id="term-form" class="term-line" data-mode="shell" autocomplete="off">
           <label id="term-prompt" class="prompt" for="term-input">$</label>
           <input id="term-input" class="term-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="輸入 help 或點選左側檔案" aria-label="指令列">

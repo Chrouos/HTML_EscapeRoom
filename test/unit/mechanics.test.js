@@ -229,7 +229,7 @@ test('an ignored temptation resolves as ignored when the next one for that role 
   assert.equal(game.view('A').temptation.id, 'a2');
 });
 
-test('pending temptations become ignored when the final choice opens', () => {
+test('pending temptations remain available at the final choice and expire at the ending', () => {
   const game = createTestGame(content);
   solveChapter1(game);
   game.act('A', { type: 'submit', stepId: 'ch2.authorization', value: 'VERIFY' });
@@ -240,14 +240,21 @@ test('pending temptations become ignored when the final choice opens', () => {
   game.act('A', { type: 'submit', stepId: 'ch3.override', value: 'MANUAL OVERRIDE' });
   game.act('B', { type: 'submit', stepId: 'ch3.override', value: 'manual override' });
   assert.equal(game.view('A').phase, 'final');
-  assert.equal(game.state.temptations.a3.state, 'ignored');
+  assert.equal(game.view('A').temptation.id, 'a3');
+  assert.equal(game.view('B').temptation.id, 'b3');
+  game.act('A', { type: 'temptation', id: 'a3', choice: 'accept' });
+  assert.ok(game.view('A').final.options.some(option => option.id === 'SOLO'));
+  game.act('A', { type: 'final', choice: 'COMPLY' });
+  game.act('B', { type: 'final', choice: 'COMPLY' });
+  assert.equal(game.state.temptations.a3.state, 'accepted');
   assert.equal(game.state.temptations.b3.state, 'ignored');
-  assert.equal(game.view('A').temptation, null);
+  assert.equal(game.view('B').temptation, null);
+  assert.equal(game.act('B', { type: 'temptation', id: 'b3', choice: 'accept' }).status, 'stale');
 });
 
 // ---------- chat ----------
 
-test('chat reactions fire once per room, to the sender or to both', () => {
+test('chat reactions fire once per sender for private replies and once per room for broadcasts', () => {
   const game = createTestGame(content);
   game.act('B', { type: 'chat', text: '你是誰' });
   game.act('A', { type: 'chat', text: 'echo 你是誰' });
@@ -256,7 +263,7 @@ test('chat reactions fire once per room, to the sender or to both', () => {
   const reactB = game.view('B').events.filter((event) => event.text.startsWith('ECHO-REACT'));
   const reactA = game.view('A').events.filter((event) => event.text.startsWith('ECHO-REACT'));
   assert.equal(reactB.length, 1);
-  assert.equal(reactA.length, 0, 'sender-only and once per room');
+  assert.equal(reactA.length, 1, 'sender-only reactions are independent per role');
   assert.ok(texts(game, 'B').includes('門我開不了，抱歉。'), '老許 reacts to both');
   assert.throws(() => game.act('A', { type: 'chat', text: 'x'.repeat(301) }), { code: 'MESSAGE_TOO_LONG' });
   assert.throws(() => game.act('A', { type: 'chat', text: '   ' }), { code: 'EMPTY_MESSAGE' });
@@ -269,7 +276,7 @@ test('one reaction per speaker per message: ECHO and 老許 can both answer', ()
   assert.ok(texts(game, 'A').includes('ECHO-REACT 我是來幫你們的。'), 'first ECHO reaction fires');
   assert.ok(!texts(game, 'A').includes('ECHO-TRUST 你們可以相信我。'), 'only one ECHO reaction per message');
   assert.ok(texts(game, 'A').includes('我在，我在。'), 'the RADIO reaction fires too');
-  assert.deepEqual(game.state.firedReactions, ['who', 'xu']);
+  assert.deepEqual(game.state.firedReactions, ['who:A', 'xu']);
 
   // The skipped ECHO reaction can still fire later, once.
   game.act('B', { type: 'chat', text: '我不相信' });

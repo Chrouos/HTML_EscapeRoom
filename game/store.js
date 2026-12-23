@@ -5,6 +5,8 @@
 const crypto = require('node:crypto');
 const { GameError } = require('./errors');
 
+// How long a player may be without a socket or request before they count as gone.
+const OFFLINE_AFTER_MS = 20000;
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const ROOM_CODE = /^\d{6}$/;
 
@@ -21,8 +23,10 @@ function randomToken() {
 }
 
 function sameToken(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const [left, right] = [Buffer.from(a), Buffer.from(b)];
+  // Compare byte lengths: a cookie may hold multi-byte characters.
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
 function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = randomCode, makeToken = randomToken }) {
@@ -63,15 +67,28 @@ function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = ran
     const token = makeToken();
     const state = engine.createGame(code);
     state.players.A = { token };
-    rooms.set(code, { state, touchedAt: now(), listeners: new Set() });
+    rooms.set(code, {
+      state, touchedAt: now(), listeners: new Set(),
+      links: { A: { sockets: 0, seenAt: null }, B: { sockets: 0, seenAt: null } }
+    });
     return { code, token, role: 'A' };
   }
 
-  function joinRoom(code) {
+  // Seat B again, for the browser that already took it.
+  function heldSeat(code, joinKey) {
+    const room = find(code);
+    if (!room?.state.players.B || !sameToken(room.joinKey, joinKey)) return null;
+    return { code, token: room.state.players.B.token, role: 'B' };
+  }
+
+  function joinRoom(code, joinKey = null) {
     const room = mustFind(code);
+    const held = heldSeat(code, joinKey);
+    if (held) return held;
     if (room.state.players.B) throw new GameError('ROOM_FULL', '房間已滿。', 409);
     const token = makeToken();
     room.state.players.B = { token };
+    room.joinKey = joinKey;
     room.touchedAt = now();
     engine.start(room.state);
     bump(room);
@@ -95,6 +112,26 @@ function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = ran
     return null;
   }
 
+  // Connection facts live beside the state, not in it: recording a visit must
+  // not bump the revision, or two clients would wake each other forever.
+  function seen(code, role) {
+    mustFind(code).links[role].seenAt = now();
+  }
+
+  function connect(code, role) {
+    const link = mustFind(code).links[role];
+    link.sockets += 1;
+    link.seenAt = now();
+    return () => {
+      link.sockets -= 1;
+      link.seenAt = now();
+    };
+  }
+
+  function isOnline({ sockets, seenAt }) {
+    return sockets > 0 || seenAt == null || now() - seenAt <= OFFLINE_AFTER_MS;
+  }
+
   // Runs fn(state) after a lazy tick. The revision only moves when the state
   // really changed, so re-reading a view never wakes the other client.
   function transact(code, fn = () => undefined) {
@@ -103,6 +140,7 @@ function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = ran
     const before = JSON.stringify(room.state);
     try {
       engine.tick(room.state);
+      for (const role of ['A', 'B']) engine.setPresence(room.state, role, isOnline(room.links[role]));
       return fn(room.state);
     } finally {
       if (JSON.stringify(room.state) !== before) bump(room);
@@ -119,7 +157,7 @@ function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = ran
     return () => room.listeners.delete(listener);
   }
 
-  return { createRoom, joinRoom, hasRoom, isFull, roleFor, transact, getState, subscribe, sweep, rooms };
+  return { createRoom, joinRoom, heldSeat, hasRoom, isFull, roleFor, seen, connect, transact, getState, subscribe, sweep, rooms };
 }
 
 module.exports = { createStore, isRoomCode };

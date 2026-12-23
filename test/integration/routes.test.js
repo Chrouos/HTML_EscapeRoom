@@ -32,6 +32,7 @@ async function createRoom() {
 async function createStartedRoom() {
   const { a, code } = await createRoom();
   const b = new CookieJar();
+  await b.fetch(url('/')); // the login page hands out the join key
   const joined = await b.fetch(url('/rooms/join'), form({ roomCode: code }));
   assert.equal(joined.status, 303);
   return { a, b, code };
@@ -85,6 +86,7 @@ test('a visitor without a cookie gets a join prompt, then joins as B', async () 
 test('room full, unknown room and bad code errors', async () => {
   const { code } = await createStartedRoom();
   const third = new CookieJar();
+  await third.fetch(url('/'));
   const full = await third.fetch(url('/rooms/join'), form({ roomCode: code }));
   assert.equal(full.status, 409);
   assert.equal(dataOf(await full.text(), 'error'), '房間已滿。');
@@ -212,4 +214,81 @@ test('static files are served from /public', async () => {
   const response = await fetch(url('/public/audio/emergency-morse.wav'));
   assert.equal(response.status, 200);
   await response.arrayBuffer();
+});
+
+test('a browser whose join reply was lost gets its own seat back; others do not', async () => {
+  const { code } = await createRoom();
+  const b = new CookieJar();
+  await b.fetch(url(`/rooms/${code}`)); // the page hands out the join key
+  const lost = await fetch(url('/rooms/join'), {
+    ...form({ roomCode: code }), redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: b.header() }
+  });
+  assert.equal(lost.status, 303); // seat taken, but the browser never stores this cookie
+
+  const stranger = new CookieJar();
+  await stranger.fetch(url('/'));
+  assert.equal((await stranger.fetch(url('/rooms/join'), form({ roomCode: code }))).status, 409);
+
+  assert.equal((await b.fetch(url('/rooms/join'), form({ roomCode: code }))).status, 303);
+  const view = await (await b.fetch(url(`/api/rooms/${code}/view`))).json();
+  assert.equal(view.me.role, 'B');
+});
+
+test('bad input is the caller’s error, not a server fault', async () => {
+  const { a, code } = await createStartedRoom();
+  for (const body of [
+    { type: 'submit', stepId: 'x', value: { toString: 1 } },
+    { type: 'chat', text: { toString: 1 } },
+    { type: 'switch', value: [] }
+  ]) assert.equal((await a.fetch(url(`/api/rooms/${code}/action`), json(body))).status, 400);
+  assert.equal((await fetch(url('/rooms/%zz'))).status, 400);
+});
+
+test('a browser without cookies does not use up seat B', async () => {
+  const { code } = await createRoom();
+  const refused = await fetch(url('/rooms/join'), { ...form({ roomCode: code }), redirect: 'manual' });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /cookie/);
+  const b = new CookieJar();
+  await b.fetch(url('/'));
+  assert.equal((await b.fetch(url('/rooms/join'), form({ roomCode: code }))).status, 303);
+});
+
+test('multi-byte cookies are refused, not a server fault', async () => {
+  const { code } = await createRoom();
+  const cookie = `orpheus_${code}=${encodeURIComponent('你'.repeat(32))}; orpheus_join=${encodeURIComponent('你'.repeat(32))}`;
+  assert.equal((await fetch(url(`/api/rooms/${code}/view`), { headers: { cookie } })).status, 401);
+});
+
+test('views are compressed for clients that accept it', async () => {
+  const { a, code } = await createStartedRoom();
+  const packed = await a.fetch(url(`/api/rooms/${code}/view`));
+  assert.equal(packed.headers.get('content-encoding'), 'gzip');
+  assert.equal((await packed.json()).me.role, 'A');
+  const plain = await a.fetch(url(`/api/rooms/${code}/view`), { headers: { 'accept-encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal((await plain.json()).me.role, 'A');
+});
+
+test('any page that shows the login form lets the player join from it', async () => {
+  const { code } = await createRoom();
+  const visitor = new CookieJar();
+  assert.equal((await visitor.fetch(url('/rooms/999999'))).status, 404);
+  assert.equal((await visitor.fetch(url('/rooms/join'), form({ roomCode: code }))).status, 303);
+  const other = await createRoom();
+  const lostVisitor = new CookieJar();
+  await lostVisitor.fetch(url('/no-such-page'));
+  assert.equal((await lostVisitor.fetch(url('/rooms/join'), form({ roomCode: other.code }))).status, 303);
+});
+
+test('a seat cookie outlives the six-hour idle limit of a room', async () => {
+  const { response } = await createRoom();
+  const seconds = Number(response.lastSetCookies.join().match(/Max-Age=(\d+)/)[1]);
+  assert.ok(seconds > 24 * 60 * 60);
+});
+
+test('odd query and form shapes do not cause server faults', async () => {
+  assert.equal((await fetch(url('/?code[toString]=1'))).status, 200);
+  assert.equal((await fetch(url('/rooms/join'), json({ roomCode: { toString: 1 } }))).status, 400);
 });

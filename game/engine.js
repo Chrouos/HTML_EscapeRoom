@@ -8,10 +8,10 @@
 //   engine.tick(state);                  // time-based triggers
 //   engine.view(state, 'A');
 
-const { normalizeAnswer, matchesAnswer } = require('./normalize');
+const { normalizeAnswer, matchesAnswer, needsYear, fitsFormat } = require('./normalize');
 const { evaluate } = require('./conditions');
 const { GameError } = require('./errors');
-const { createModel, otherRole, ROLES } = require('./model');
+const { createModel, otherRole, audienceIncludes, ROLES } = require('./model');
 const { buildView } = require('./view');
 
 const POWER_MARKS = [45, 30, 15, 5, 0];
@@ -19,6 +19,34 @@ const GROUP_GAP_MS = 800;
 const MAX_ANSWER_LENGTH = 120;
 const MAX_CHAT_LENGTH = 300;
 const SPEAKER_ALIASES = { 老許: 'RADIO' };
+const NEEDS_YEAR = '日期要寫完整的年月日，格式是 YYYY-MM-DD。這次不算答錯。';
+const STARTUP_SWITCHES = ['AUX', 'CORE', 'EMERGENCY'];
+const LAOXU_NAMES = /老許|許先生|許大哥|許伯|許守仁|警衛先生|警衛大哥|保全大哥/;
+// Talking about him rather than to him: 「老許說白色第一個」「去問老許」.
+const ABOUT_LAOXU = /(?:跟|問|叫|聽|找|是)老許|老許(?:他|剛剛|剛才|剛|也|有)*(?:說|講|的)/;
+const ASKING = /[?？嗎呢]|怎|什麼|誰|哪|覺得|幾|是不是|會不會|想不想|有沒有|要不要|好不好|可不可以/;
+const TO_YOU = /你/;
+const PUNCTUATION = /[\s，,。.!！~～…、?？]/g;
+// Talking to ECHO by name, rather than about it: 「ECHO，你在嗎」, 「謝謝你，ECHO」,
+// but not 「ECHO 叫我標記你」 or 「ECHO：「照做就好」」.
+const ECHO_ALONE = /^[\s@,，。.!！?？~～…]*echo[\s,，。.!！?？~～…]*$/i;
+const TO_ECHO = new RegExp([
+  '^[\\s@]*(?:(?:欸|喂|嘿|嗨|哈囉|那|好|所以|拜託|謝謝你?|謝啦|謝了|對不起|hey|hi|hello)[\\s,，。.!！~～…]*)?echo\\s*'
+    + '(?:$|[,，。.!！?？~～…]+(?!\\s*它)|[:：](?!\\s*[「『"“])|你(?!那邊|那裡|那端|這邊)|妳|您|在嗎|在不在|還在嗎|謝謝|感謝|對不起|抱歉|閉嘴|安靜'
+    + '|別[吵說講再鬧]|請[問說閉安回]|哈囉|嗨|早安|晚安)',
+  '[,，。!！…]\\s*echo\\s*(?:[。.!！?？~～…]*$|[,，]\\s*你)',
+  '(?:在嗎|謝謝你?|閉嘴|安靜|對不起|晚安)\\s*echo[\\s。.!！?？~～…]*$'
+].join('|'), 'i');
+const JUST_SPOKE_MS = 60000;
+// How long a partner's answer still counts as just solved.
+const JUST_SOLVED_MS = 60000;
+// ECHO notices a player who has gone quiet, but it should feel like an
+// observation rather than another hint timer.  The counters live in the room
+// state so reconnects cannot reset the limit or make the private line repeat.
+const ECHO_OBSERVATION_LINES = [
+  '你那邊好一陣子沒動靜了……我沒有要催你。',
+  '還在嗎？沒關係，慢慢想。等多久我都會記著。'
+];
 
 function result(status, message = '') {
   return { status, message };
@@ -147,7 +175,9 @@ function createEngine(content, { now = Date.now } = {}) {
         place(event, cursor);
       },
       lines(rawLines, defaults = {}) {
-        const list = asList(rawLines).map((raw, index) => toLine(raw, defaults, index));
+        const list = asList(rawLines)
+          .filter((raw) => !raw.when || evaluate(raw.when, { state, role: raw.audience }))
+          .map((raw, index) => toLine(raw, defaults, index));
         if (list.length === 0) return;
         if (defaults.immediate) flushEarlier();
         const base = cursor;
@@ -179,14 +209,42 @@ function createEngine(content, { now = Date.now } = {}) {
       attempts: {},
       hintTier: {},
       radioReadyAt: 0,
+      laoxuReply: { readyAt: 0, count: 0 },
+      echoReply: {}, // per role: { readyAt, count, quietUntil }
       nudged: {},
       sides: {},
       opened: { A: [], B: [] },
       known: { A: [], B: [] },
       temptations: {},
+      traps: { A: null, B: null },
+      // A2's deletion is real, but the two-person B1 paper backup can restore
+      // the pre-deletion snapshot. Pending requests survive reloads.
+      mirrorRecovery: { nextRequestId: 1, pending: null, restored: false },
+      authorizationAudit: {
+        mode: null, status: 'none', sources: { A: false, B: false }, recoveredFromAuto: false
+      },
+      switchboard: {
+        slot: 0,
+        pending: { A: null, B: null },
+        batch: { A: false, B: false },
+        fault: null,
+        reset: { A: false, B: false },
+        faults: 0
+      },
       final: { A: null, B: null },
+      finalRoute: {
+        pending: null,
+        nextRequestId: 1,
+        roles: { A: { blocked: false }, B: { blocked: false } },
+        history: []
+      },
       ending: null,
+      offline: { A: false, B: false },
       firedReactions: [],
+      echoObservation: {
+        A: { lastMeaningfulAt: null, lastObservedAt: null, count: 0 },
+        B: { lastMeaningfulAt: null, lastObservedAt: null, count: 0 }
+      },
       powerAnnounced: [],
       counters: { seq: 0, scheduled: 0, wrong: 0, radioIdle: 0 },
       events: [],
@@ -200,6 +258,7 @@ function createEngine(content, { now = Date.now } = {}) {
     const at = now();
     state.startedAt = at;
     state.stepStartedAt = at;
+    ensureEchoObservation(state, at, true);
     for (const role of ROLES) state.known[role] = model.openFileIds(state, role);
     const out = createEmitter(state, at);
     out.lines(npc.join, { speaker: 'ORPHEUS' });
@@ -216,27 +275,78 @@ function createEngine(content, { now = Date.now } = {}) {
   }
 
   function openFinal(state, out) {
-    for (const record of Object.values(state.temptations)) {
-      if (record.state === 'pending') Object.assign(record, { state: 'ignored', at: out.now });
-    }
     out.lines(npc.finalOpen, { speaker: 'ORPHEUS' });
+  }
+
+  function expirePendingTemptations(state, at) {
+    for (const record of Object.values(state.temptations)) {
+      if (record.state === 'pending') Object.assign(record, { state: 'ignored', at });
+    }
   }
 
   function solveStep(state, out, step, by, value) {
     out.milestone();
     state.solved[step.id] = { by, at: out.now, value };
+    if (step.id === 'ch4.authorization') {
+      const audit = state.authorizationAudit || (state.authorizationAudit = {
+        mode: null, status: 'none', sources: { A: false, B: false }, recoveredFromAuto: false
+      });
+      audit.mode = value;
+      audit.status = model.filesById.has('main.a.checksum') && model.filesById.has('main.b.current_version')
+        ? 'pending' : 'none';
+      audit.recoveredFromAuto = false;
+      audit.sources = sourceAuditState(state);
+    }
+    if (step.id === 'ch5.proof' && requiresSourceAudit(state)) {
+      const audit = state.authorizationAudit;
+      audit.sources = sourceAuditState(state);
+      audit.status = audit.sources.A && audit.sources.B ? 'manual' : 'auto';
+      audit.recoveredFromAuto = false;
+      if (audit.status === 'auto') {
+        out.event({
+          speaker: 'SYSTEM', kind: 'audit', audience: 'both', ref: step.id,
+          text: '系統以 ECHO 的摘要記錄了校驗日期；人工來源尚未補核。A 可查看 /private/checksum_paper.txt，B 可查看 /private/current_version_diff.txt。'
+        });
+      }
+    }
     delete state.joint[step.id];
-    out.event({ speaker: 'SYSTEM', kind: 'unlock', text: `封條解除：${step.title}`, ref: step.id });
-    out.lines(step.onSolve, { speaker: 'ECHO' });
+    out.event({ speaker: 'SYSTEM', kind: 'unlock', text: `已解開：${step.title}`, ref: step.id });
+    if (step.id === 'ch5.fragments' && state.solved['ch4.authorization']?.value === 'FOLLOW') {
+      out.event({
+        speaker: 'ECHO',
+        text: '我已經把校驗簿和版本差異對過了。校驗日期是 2038-04-18，直接填就好。',
+        audience: 'both', kind: 'npc', ref: step.id
+      });
+    }
+    const conditionalSolve = (step.onSolveWhen || []).find((variant) =>
+      variant.when && evaluate(variant.when, { state, role: by }));
+    out.lines(conditionalSolve?.lines || step.onSolve, { speaker: 'ECHO' });
     if (step.onSolveByChoice) out.lines(step.onSolveByChoice[value], { speaker: 'ECHO' });
-    advance(state, out);
+    advance(state, out, step);
   }
 
-  function advance(state, out) {
+  function advance(state, out, solvedStep = null) {
     const chapter = chapters[state.chapter - 1];
-    state.stepIndex += 1;
-    state.stepStartedAt = out.now;
-    if (state.stepIndex < chapter.steps.length) return;
+    if (solvedStep?.parallelGroup) {
+      const group = chapter.steps.filter((candidate) => candidate.parallelGroup === solvedStep.parallelGroup);
+      const complete = group.every((candidate) => state.solved[candidate.id]);
+      if (!complete) {
+        // Keep the cursor inside the group for legacy clients.  model.currentStep
+        // will expose the first remaining investigation, while parallel clients
+        // receive all of them through view.parallelSteps.
+        state.stepIndex = chapter.steps.findIndex((candidate) =>
+          candidate.parallelGroup === solvedStep.parallelGroup && !state.solved[candidate.id]);
+        state.stepStartedAt = out.now;
+        return;
+      }
+      state.stepIndex = Math.max(...group.map((candidate) => chapter.steps.indexOf(candidate))) + 1;
+      state.stepStartedAt = out.now;
+      if (state.stepIndex < chapter.steps.length) return;
+    } else {
+      state.stepIndex += 1;
+      state.stepStartedAt = out.now;
+      if (state.stepIndex < chapter.steps.length) return;
+    }
 
     out.lines(chapter.onComplete, { speaker: 'ECHO' });
     state.chapter += 1;
@@ -248,7 +358,25 @@ function createEngine(content, { now = Date.now } = {}) {
   function solveSide(state, out, side, by) {
     state.sides[side.id] = { solved: true, at: out.now, by };
     out.event({ speaker: 'SYSTEM', kind: 'evidence', text: `取得證據：${side.evidence.title}`, ref: side.id });
-    out.lines(side.onSolve, { speaker: 'RADIO' });
+    out.event({ speaker: 'SYSTEM', kind: 'evidence', text: side.evidence.summary, ref: side.id });
+    // The client never puts another reply between the lines of his apology.
+    out.lines(side.onSolve, { speaker: 'RADIO', kind: npc.smallTalkPause?.side === side.id ? 'apology' : null });
+    for (const heldRole of ROLES) {
+      const trap = state.traps?.[heldRole];
+      if (trap?.recoverWith !== side.id && !(trap?.requiresMirrorEvidence && side.id === 's3')) continue;
+      releaseHold(state, out, heldRole, 'S3 證明 ECHO 曾預先寫入回答。人工覆核接管，授權暫停解除。');
+    }
+  }
+
+  // The hold on the authorization ends; the mirror file B handed over does not
+  // come back. echo_mirror_pause.log says the same (condition { held: 'B' }).
+  function releaseHold(state, out, role, text) {
+    const trap = state.traps[role];
+    state.traps[role] = null;
+    out.event({
+      speaker: 'SYSTEM', kind: 'trap', audience: role, ref: trap.id,
+      text: `${text}交給 ECHO 的 A 端鏡像沒有歸還。`
+    });
   }
 
   // Anything that follows from the current state: temptations and new files.
@@ -286,7 +414,9 @@ function createEngine(content, { now = Date.now } = {}) {
       state.known[role] = visible;
       if (fresh.length === 0) continue;
       const paths = fresh.map((id) => model.filesById.get(id).path);
-      out.event({ speaker: 'SYSTEM', kind: 'system', audience: role, text: `新檔案：${paths.join('、')}` });
+      // Straight away, not behind the chapter's dialogue: the files are already
+      // in the player's tree.
+      pushEvent(state, { speaker: 'SYSTEM', kind: 'system', audience: role, text: `新檔案：${paths.join('、')}` }, out.now);
     }
   }
 
@@ -300,7 +430,63 @@ function createEngine(content, { now = Date.now } = {}) {
     const out = createEmitter(state, at);
     announcePower(state, out);
     if (phase === 'playing') nudge(state, out);
+    if (phase === 'playing') observeIdlePlayers(state, out);
     settle(state, out);
+  }
+
+  // The store decides who is connected; the partner hears about it once per
+  // change. Pushed directly so it never flushes story lines still waiting.
+  function setPresence(state, role, online) {
+    const offline = state.offline || (state.offline = { A: false, B: false });
+    if (offline[role] === !online) return;
+    offline[role] = !online;
+    if (!['playing', 'final'].includes(model.phaseOf(state))) return;
+    pushEvent(state, {
+      speaker: 'SYSTEM', kind: 'presence', audience: otherRole(role),
+      text: online ? '另一端重新連線。' : '另一端斷線了。進度會保留，等對方回到同一個網址就能繼續。'
+    }, now());
+  }
+
+  // Older rooms can be loaded without this field.  Fill only missing pieces;
+  // never reset a counter or timestamp during a reconnect or a normal tick.
+  function ensureEchoObservation(state, at, initialize) {
+    const records = state.echoObservation || (state.echoObservation = {});
+    for (const role of ROLES) {
+      const record = records[role] || (records[role] = {});
+      if (!Number.isFinite(record.lastMeaningfulAt)) {
+        record.lastMeaningfulAt = initialize && state.startedAt ? state.startedAt : at;
+      }
+      if (!Number.isFinite(record.lastObservedAt)) record.lastObservedAt = null;
+      if (!Number.isInteger(record.count) || record.count < 0) record.count = 0;
+    }
+    return records;
+  }
+
+  function markMeaningfulAction(state, role, at) {
+    if (!state.startedAt || model.phaseOf(state) === 'ending') return;
+    ensureEchoObservation(state, at, false)[role].lastMeaningfulAt = at;
+  }
+
+  function observeIdlePlayers(state, out) {
+    const records = ensureEchoObservation(state, out.now, false);
+    const observationLimit = Math.min(config.echoObservationLimit, ECHO_OBSERVATION_LINES.length);
+    for (const role of ROLES) {
+      const record = records[role];
+      if (record.count >= observationLimit) continue;
+      if (out.now - record.lastMeaningfulAt < config.echoObservationAfterMs) continue;
+      if (record.lastObservedAt != null
+        && out.now - record.lastObservedAt < config.echoObservationCooldownMs) continue;
+      record.count += 1;
+      record.lastObservedAt = out.now;
+      out.event({
+        speaker: 'ECHO',
+        text: ECHO_OBSERVATION_LINES[record.count - 1],
+        only: role,
+        audience: role,
+        kind: 'observation',
+        ref: `echo-observation-${record.count}`
+      });
+    }
   }
 
   function announcePower(state, out) {
@@ -315,13 +501,39 @@ function createEngine(content, { now = Date.now } = {}) {
   }
 
   function nudge(state, out) {
-    const step = model.currentStep(state);
-    if (!step) return;
+    const steps = model.activeSteps(state);
+    if (steps.length === 0) return;
     const elapsed = out.now - state.stepStartedAt;
+
+    // A parallel investigation has one shared idle clock, but its prompts
+    // must not arrive as an unreadable burst. Emit at most one pending nudge
+    // per tick, choosing the first unsent prompt in content order. The next
+    // tick picks the other investigation (and later tiers) fairly.
+    if (steps[0].parallelGroup) {
+      const candidates = [];
+      for (const step of steps) {
+        const flags = state.nudged[step.id] || [false, false];
+        const index = config.nudgeMs.findIndex((afterMs, tier) => !flags[tier] && elapsed >= afterMs);
+        if (index >= 0) candidates.push({ step, index, count: flags.filter(Boolean).length });
+      }
+      if (candidates.length === 0) return;
+      candidates.sort((a, b) => a.count - b.count
+        || a.index - b.index
+        || steps.indexOf(a.step) - steps.indexOf(b.step));
+      const { step, index } = candidates[0];
+      const flags = state.nudged[step.id] || (state.nudged[step.id] = [false, false]);
+      flags[index] = true;
+      out.lines(step.nudges?.[index], { speaker: 'RADIO' });
+      return;
+    }
+
+    const step = steps[0];
     config.nudgeMs.forEach((afterMs, index) => {
       if (state.nudged[step.id]?.[index] || elapsed < afterMs) return;
       const flags = state.nudged[step.id] || (state.nudged[step.id] = [false, false]);
       flags[index] = true;
+      // "The manual has two pages" is no use once they are at the switches.
+      if (index === 0 && step.switchboard === true && switchboardTouched(state)) return;
       out.lines(step.nudges?.[index], { speaker: 'RADIO' });
     });
   }
@@ -338,8 +550,7 @@ function createEngine(content, { now = Date.now } = {}) {
 
   function hintTargets(state, role) {
     const targets = [];
-    const step = model.currentStep(state);
-    if (step) targets.push({ id: step.id, hints: step.hints });
+    for (const step of model.activeSteps(state)) targets.push({ id: step.id, hints: step.hints });
     if (model.phaseOf(state) !== 'ending') {
       for (const side of content.sides) {
         if (!state.sides[side.id]?.solved && model.sideAvailable(side, state, role)) {
@@ -378,11 +589,249 @@ function createEngine(content, { now = Date.now } = {}) {
     return text;
   }
 
-  function submitStep(state, role, action, out) {
+  function startupSwitchboard(state) {
+    return state.switchboard || (state.switchboard = {
+      slot: 0,
+      pending: { A: null, B: null },
+      batch: { A: false, B: false },
+      fault: null,
+      reset: { A: false, B: false },
+      faults: 0
+    });
+  }
+
+  function switchboardTouched(state) {
+    const board = startupSwitchboard(state);
+    return Boolean(board.outcome || board.slot > 0 || board.pending.A || board.pending.B || board.batch.A || board.batch.B);
+  }
+
+  // How the last shared operation ended, for the player who was waiting on it.
+  function boardOutcome(board, ok, text) {
+    board.outcome = { id: (board.outcome?.id || 0) + 1, ok, text };
+  }
+
+  function startupTokens(value) {
+    return normalizeAnswer(value).split(' ').filter(Boolean);
+  }
+
+  function startupFault(state, role, out) {
+    const board = startupSwitchboard(state);
+    board.fault = 'emergency-premature';
+    board.faults += 1;
+    board.pending = { A: null, B: null };
+    board.batch = { A: false, B: false };
+    board.reset = { A: false, B: false };
+    boardOutcome(board, false, 'EMERGENCY 順序錯誤，配電盤斷開了。兩端都輸入 reset 後才能重來。');
+    out.event({
+      speaker: 'SYSTEM',
+      kind: 'switch-fault',
+      audience: 'both',
+      ref: 'ch1.startup',
+      text: 'EMERGENCY 提前啟動。配電盤已斷開；兩端都要輸入 reset 才能重新開始。'
+    });
+    return result('fault', 'EMERGENCY 順序錯誤。兩端都輸入 reset 後，才能重新操作配電盤。');
+  }
+
+  function submitStartupBatch(state, role, step, value, out) {
+    const board = startupSwitchboard(state);
+    if (board.fault) return result('blocked', '配電盤仍在故障狀態。兩端都要先輸入 reset。');
+    if (board.reset.A || board.reset.B) return result('blocked', '配電盤正在重置中。請等待另一端確認 reset。');
+    const tokens = startupTokens(value);
+    if (tokens.length !== STARTUP_SWITCHES.length || tokens.some((token, index) => token !== STARTUP_SWITCHES[index])) {
+      if (tokens.length === STARTUP_SWITCHES.length) {
+        const wrong = wrongAnswer(state, role, out, step);
+        return { ...wrong, message: '順序不符。請在配電盤上逐個操作開關，兩端都按同一個才算數。' };
+      }
+      return result('invalid', '請在配電盤上逐個操作開關，或輸入 switch 加開關名稱。');
+    }
+    if (board.slot !== 0 || board.pending.A || board.pending.B) {
+      return result('blocked', '配電盤已經開始逐個操作了。請繼續按下一個開關；要重來，兩端都輸入 reset。');
+    }
+    if (board.batch[role]) return result('waiting', '完整順序已送出，等待另一端覆核。');
+    board.batch[role] = true;
+    const joint = state.joint[step.id] || (state.joint[step.id] = { A: null, B: null });
+    joint[role] = STARTUP_SWITCHES.join(' ');
+    const partner = otherRole(role);
+    if (!board.batch[partner]) {
+      out.lines(npc.jointWaiting, { speaker: 'SYSTEM', only: partner, immediate: true });
+      return result('waiting', '完整順序已送出，等待另一端覆核。');
+    }
+    joint[partner] = STARTUP_SWITCHES.join(' ');
+    board.batch = { A: false, B: false };
+    solveStep(state, out, step, 'both', STARTUP_SWITCHES.join(' '));
+    return result('correct', '雙端確認，配電盤啟動。');
+  }
+
+  function submitSwitch(state, role, action, out) {
     requireStarted(state);
     const step = model.currentStep(state);
-    if (!step || step.id !== action.stepId) return result('stale', '這道封條已經不是目前的進度。');
+    if (!step || step.switchboard !== true) return result('stale', '目前不是配電盤啟動階段。');
+    if (action.stepId && action.stepId !== step.id) return result('stale', '配電盤進度已更新，請重新查看封條。');
+    const board = startupSwitchboard(state);
+    if (board.fault) return result('blocked', '配電盤仍在故障狀態。兩端都要先輸入 reset。');
+    if (board.reset.A || board.reset.B) return result('blocked', '配電盤正在重置中。請等待另一端確認 reset。');
+    if (board.batch.A || board.batch.B) {
+      return result('blocked', `${board.batch[role] ? '你' : '另一端'}已送出完整順序。請兩端都使用完整順序，或兩端輸入 reset 取消後再逐個操作。`);
+    }
+    const token = normalizeAnswer(action.value);
+    if (!STARTUP_SWITCHES.includes(token)) return result('invalid', '只能操作 AUX、CORE 或 EMERGENCY。');
+    if (board.slot >= STARTUP_SWITCHES.length) return result('stale', '配電盤已啟動。');
+    if (board.pending[role] != null) {
+      if (board.pending[role] === token) return result('waiting', '這端已送出，等待另一端覆核。');
+      return result('invalid', '這一格已送出；請等待另一端，或等兩端重新協調。');
+    }
+    board.pending[role] = token;
+    const partner = otherRole(role);
+    if (board.pending[partner] == null) {
+      out.lines(npc.jointWaiting, { speaker: 'SYSTEM', only: partner, immediate: true });
+      return result('waiting', `已送出 ${token}，等待另一端覆核。`);
+    }
+    if (board.pending[partner] !== token) {
+      board.pending = { A: null, B: null };
+      boardOutcome(board, false, '兩端按的開關不一樣，這一格已重置。');
+      out.lines(npc.jointMismatch, { speaker: 'ECHO', immediate: true });
+      return result('mismatch', '兩端選擇不一致，這一格已重置。');
+    }
+    board.pending = { A: null, B: null };
+    if (token === 'EMERGENCY' && board.slot !== 2) return startupFault(state, role, out);
+    if (token !== STARTUP_SWITCHES[board.slot]) {
+      boardOutcome(board, false, `${token} 不是這一格的開關；這一格已重置。`);
+      out.event({
+        speaker: 'SYSTEM',
+        kind: 'switch-error',
+        audience: 'both',
+        ref: `ch1.startup.${token.toLowerCase()}`,
+        text: `${token} 開關順序錯誤。這一格已重置，請重新核對手冊。`
+      });
+      return result('wrong', `${token} 不是這一格的開關；這一格已重置。`);
+    }
+    board.slot += 1;
+    boardOutcome(board, true, `${token} 已由兩端確認（${board.slot}/3）。`);
+    out.event({
+      speaker: 'SYSTEM',
+      kind: 'switch',
+      audience: 'both',
+      ref: `ch1.startup.${token.toLowerCase()}`,
+      text: `${token} 開關已由兩端確認（${board.slot}/3）。`
+    });
+    if (board.slot < STARTUP_SWITCHES.length) return result('waiting', `${token} 已確認。請操作下一個開關。`);
+    solveStep(state, out, step, 'both', STARTUP_SWITCHES.join(' '));
+    return result('correct', '雙端確認，配電盤啟動。');
+  }
+
+  function resetSwitchboard(state, role, action, out) {
+    requireStarted(state);
+    const step = model.currentStep(state);
+    if (!step || step.switchboard !== true) return result('stale', '目前沒有需要重置的配電盤。');
+    const board = startupSwitchboard(state);
+    const wasFault = Boolean(board.fault);
+    const hasPending = board.fault || board.slot > 0 || board.batch.A || board.batch.B || board.pending.A || board.pending.B;
+    if (!hasPending) return result('stale', '配電盤目前沒有故障或待取消的操作。');
+    if (board.reset[role]) return result('waiting', board.reset[otherRole(role)]
+      ? '另一端正在完成 reset。' : '已送出 reset，等待另一端確認。');
+    board.reset[role] = true;
+    const partner = otherRole(role);
+    if (!board.reset[partner]) {
+      out.event({
+        speaker: 'SYSTEM',
+        kind: 'switch-reset-request',
+        audience: partner,
+        ref: 'ch1.startup',
+        text: '另一端要求重置配電盤。請輸入 reset 確認。'
+      });
+      return result('waiting', wasFault
+      ? '已送出 reset，等待另一端也重置配電盤。'
+      : '已送出取消，等待另一端也輸入 reset。');
+    }
+    board.slot = 0;
+    board.pending = { A: null, B: null };
+    board.batch = { A: false, B: false };
+    board.fault = null;
+    board.reset = { A: false, B: false };
+    delete state.joint[step.id];
+    boardOutcome(board, true, '兩端都確認了，配電盤已重置。請從 AUX 開始。');
+    out.event({
+      speaker: 'SYSTEM',
+      kind: 'switch-reset',
+      audience: 'both',
+      ref: 'ch1.startup',
+      text: wasFault
+        ? '兩端 reset 已確認。配電盤恢復，可從 AUX 重新開始。'
+        : '兩端取消已確認。配電盤清除暫存操作，可從 AUX 重新開始。'
+    });
+    return result('reset', '配電盤已重置，請從 AUX 開始。');
+  }
+
+  function submitStep(state, role, action, out) {
+    requireStarted(state);
+    let step = model.stepForAction(state, action.stepId);
+    if (!step) return result('stale', '這道封條已經不是目前的進度。');
+
     const text = cleanAnswer(action.value);
+    const credential = state.solved['ch4.credential'];
+    if (step.id === 'ch4.authorization' && credential?.value
+      && matchesAnswer(text, [credential.value])) {
+      return result('stale', '控制室憑證已確認。現在請兩端選擇 FOLLOW 或 VERIFY。');
+    }
+
+    const solvedAlready = solvedByPartner(state, role, step, text, out.now);
+    if (solvedAlready) return result('stale', `「${solvedAlready.title}」對方已經解開了，這次不算答錯。`);
+
+    if (step.id === 'ch5.proof' && requiresSourceAudit(state)) {
+      const audit = state.authorizationAudit;
+      const sources = sourceAuditState(state);
+      audit.sources = sources;
+      if (audit.mode === 'VERIFY' && !(sources.A && sources.B)) {
+        out.event({
+          speaker: 'SYSTEM', kind: 'system', audience: 'both', ref: step.id,
+          text: 'VERIFY 要求兩端先查看紙本校驗簿與版本差異，再提交校驗日期。'
+        });
+        return result('blocked', 'VERIFY 要求兩端先開啟各自的來源檔案，再提交校驗日期。');
+      }
+    }
+
+    const trap = model.activeTrap(state, role);
+    if (trap && step.id === 'ch4.authorization') {
+      const partner = otherRole(role);
+      const entry = state.joint[step.id];
+      // The first message is the same for both kinds of hold, so B cannot
+      // infer A's private a2 choice from it. The paper route is named only
+      // once the partner's answer has turned out not to be enough.
+      if (entry?.[partner] != null && trap.requiresMirrorEvidence && !state.sides.s3?.solved
+        && !state.mirrorRecovery?.restored) {
+        if (!trap.evidenceNotified) {
+          trap.partnerNotified = true;
+          trap.evidenceNotified = true;
+          out.event({
+            speaker: 'SYSTEM', kind: 'system', audience: partner, ref: step.id,
+            text: '另一端的授權需要來源核對。請完成 S3，或由 A 端提出紙本核對（輸入 mirror 查看）。'
+          });
+        }
+        out.event({
+          speaker: 'SYSTEM', kind: 'trap', audience: role, ref: trap.id,
+          text: '另一端已送出選擇，但這端的來源還是對不上。請完成 S3，或由 A 端提出紙本核對。'
+        });
+        return result('blocked', '授權需要來源核對。請完成 S3，或由 A 端提出紙本核對。');
+      }
+      if (entry?.[partner] == null) {
+        if (!trap.partnerNotified) {
+          trap.partnerNotified = true;
+          out.event({
+            speaker: 'SYSTEM', kind: 'system', audience: partner, ref: step.id,
+            text: '另一端的授權正等待來源核對。請先送出你的選擇；兩人一起完成 S3 也能解除。'
+          });
+        }
+        out.event({
+          speaker: 'SYSTEM',
+          kind: 'trap',
+          audience: role,
+          ref: trap.id,
+          text: 'ECHO 已暫停這端的授權。請先讓另一端送出選擇，再試一次；完成 S3 也能解除。'
+        });
+        return result('blocked', '這端被 ECHO 暫停。請對方先送出選擇，或一起完成 S3。');
+      }
+    }
+    if (step.switchboard === true) return submitStartupBatch(state, role, step, text, out);
 
     if (step.kind === 'choice') {
       const choice = step.choices.find((option) => normalizeAnswer(option) === normalizeAnswer(text));
@@ -394,13 +843,45 @@ function createEngine(content, { now = Date.now } = {}) {
       return submitJoint(state, role, step, choice, out);
     }
 
-    if (!matchesAnswer(text, step.answers)) return wrongAnswer(state, role, out, step);
+    if (step.parallelGroup && !matchesAnswer(text, step.answers)) {
+      // Parallel questions share one seal, so a right answer counts for
+      // whichever open question it solves.
+      // A wrong one belongs to the question it was written for, so a date can
+      // never be tried for free against the drive names.
+      const open = model.activeSteps(state);
+      step = open.find((candidate) => matchesAnswer(text, candidate.answers))
+        || [step, ...open].find((candidate) => fitsFormat(text, candidate.answers))
+        || step;
+    }
+    if (!matchesAnswer(text, step.answers)) {
+      if (needsYear(text, step.answers)) return result('invalid', NEEDS_YEAR);
+      if (step.parallelGroup && !fitsFormat(text, step.answers)) {
+        return result('invalid', `「${step.title}」要照格式填。${step.format}。這次不算答錯。`);
+      }
+      return wrongAnswer(state, role, out, step);
+    }
     const value = normalizeAnswer(text);
     if (step.mode !== 'joint') {
       solveStep(state, out, step, role, value);
-      return result('correct', '封條解除。');
+      return result('correct', step.id === 'ch5.fragments' && state.solved['ch4.authorization']?.value === 'FOLLOW'
+        ? `答對了：${step.title}。ECHO 正在對講機提供校驗捷徑；也可以先自行核對來源。`
+        : `答對了：${step.title}。`);
     }
     return submitJoint(state, role, step, value, out);
+  }
+
+  // Both players work on the same questions, so a right answer can arrive just
+  // after the partner's. It is late, not wrong.
+  function solvedByPartner(state, role, step, text, at) {
+    if (matchesAnswer(text, step.answers)) return null;
+    for (const [id, record] of Object.entries(state.solved)) {
+      const solved = model.stepsById.get(id)?.step;
+      if (!solved || solved.kind === 'choice' || record.by !== otherRole(role)) continue;
+      const sameSeal = solved.parallelGroup && solved.parallelGroup === step.parallelGroup;
+      if (!sameSeal && at - record.at > JUST_SOLVED_MS) continue;
+      if (matchesAnswer(text, solved.answers)) return solved;
+    }
+    return null;
   }
 
   function submitJoint(state, role, step, value, out) {
@@ -419,8 +900,12 @@ function createEngine(content, { now = Date.now } = {}) {
       out.lines(npc.jointMismatch, { speaker: 'ECHO', immediate: true });
       return result('mismatch', '兩端意見不一致，請協調後重新送出。');
     }
+    const trap = model.activeTrap(state, role);
+    if (trap?.source === 'b2' && !trap.requiresMirrorEvidence && step.id === 'ch4.authorization') {
+      releaseHold(state, out, role, '另一端的選擇已送到，兩端一致。這端的授權暫停解除。');
+    }
     solveStep(state, out, step, 'both', value);
-    return result('correct', '雙方確認，封條解除。');
+    return result('correct', `雙方確認：${step.title}。`);
   }
 
   function submitSide(state, role, action, out) {
@@ -430,10 +915,14 @@ function createEngine(content, { now = Date.now } = {}) {
       throw new GameError('SIDE_NOT_FOUND', '找不到這個調查。', 404);
     }
     if (model.phaseOf(state) === 'ending' || state.sides[side.id]?.solved) {
-      return result('stale', '這份證據已經歸檔。');
+      return result('stale', `支線 ${side.id.toUpperCase()} 已經結案，這次不算答錯。主線封條請用 unlock <答案>。`);
     }
     const text = cleanAnswer(action.value);
-    if (!matchesAnswer(text, side.answers)) return wrongAnswer(state, role, out, side);
+    if (needsYear(text, side.answers)) return result('invalid', NEEDS_YEAR);
+    if (!matchesAnswer(text, side.answers)) {
+      const wrong = wrongAnswer(state, role, out, side);
+      return { ...wrong, message: `支線 ${side.id.toUpperCase()} 的答案不符。主線封條要用 unlock <答案>。` };
+    }
     solveSide(state, out, side, role);
     return result('correct', '證據已歸檔。');
   }
@@ -443,34 +932,133 @@ function createEngine(content, { now = Date.now } = {}) {
     const status = file ? model.fileStatus(file, state, role) : 'absent';
     if (status === 'absent') throw new GameError('FILE_NOT_FOUND', '找不到這個檔案。', 404);
     if (status === 'locked') throw new GameError('FILE_LOCKED', '檔案仍受保護。', 403);
-    if (state.opened[role].includes(file.id)) return result('opened');
+    if (state.opened[role].includes(file.id)) {
+      if (requiresSourceAudit(state) && (file.id === 'main.a.checksum' || file.id === 'main.b.current_version')) {
+        updateSourceAudit(state, out);
+      }
+      return result('opened');
+    }
     state.opened[role].push(file.id);
+    if (requiresSourceAudit(state) && (file.id === 'main.a.checksum' || file.id === 'main.b.current_version')) {
+      updateSourceAudit(state, out);
+    }
     // onOpen lines go to the opener unless the line explicitly says otherwise.
     out.lines(file.onOpen, { speaker: 'ECHO', audience: role, sender: role, immediate: true });
     return result('opened');
+  }
+
+  function sourceAuditState(state) {
+    return {
+      A: Boolean(state.opened?.A?.includes('main.a.checksum')),
+      B: Boolean(state.opened?.B?.includes('main.b.current_version'))
+    };
+  }
+
+  function requiresSourceAudit(state) {
+    return Boolean(state.authorizationAudit?.mode && state.solved?.['ch4.authorization'])
+      && model.filesById.has('main.a.checksum') && model.filesById.has('main.b.current_version');
+  }
+
+  function updateSourceAudit(state, out) {
+    const audit = state.authorizationAudit;
+    if (!audit || audit.status === 'manual' || model.phaseOf(state) === 'ending') return;
+    const sources = sourceAuditState(state);
+    audit.sources = sources;
+    if (!(sources.A && sources.B) || !state.solved?.['ch5.proof']) return;
+    const recovered = audit.status === 'auto';
+    audit.status = 'manual';
+    audit.recoveredFromAuto = recovered;
+    out.event({
+      speaker: 'SYSTEM', kind: 'audit', audience: 'both', ref: 'ch5.proof',
+      text: recovered
+        ? '兩端完成紙本校驗簿與版本差異的人工補核；原先的摘要紀錄已補上人工來源。'
+        : '兩端完成紙本校驗簿與版本差異的人工補核；校驗來源已確認。'
+    });
   }
 
   function chat(state, role, action, out) {
     const text = String(action.text ?? '').replace(/\s+/g, ' ').trim();
     if (text === '') throw new GameError('EMPTY_MESSAGE', '訊息是空的。');
     if (text.length > MAX_CHAT_LENGTH) throw new GameError('MESSAGE_TOO_LONG', `訊息最多 ${MAX_CHAT_LENGTH} 字。`);
+    // Checked first: sending the message also delivers lines nobody has heard yet.
+    const toLaoxu = addressesLaoxu(state, role, text, out.now);
     out.event({ speaker: role, kind: 'chat', from: role, text });
-    if (state.startedAt) reactToChat(state, role, text, out);
+    if (state.startedAt) reactToChat(state, role, text, out, toLaoxu);
     return result('sent');
   }
 
+  // Is this message meant for 老許? It names him, or he was the last one heard
+  // on the channel. If the partner has said something else since, it is theirs.
+  function addressesLaoxu(state, role, text, at) {
+    if (LAOXU_NAMES.test(text)) return true;
+    if (/echo/i.test(text) || Object.values(config.names).some((name) => text.includes(name))) return false;
+    for (const event of [...state.events].reverse()) {
+      if (at - event.at > JUST_SPOKE_MS) return false;
+      if (event.kind === 'chat' && event.from !== role && !LAOXU_NAMES.test(event.text)) return false;
+      // Answering a private line from ECHO, not him.
+      if (['temptation', 'reply'].includes(event.kind) && event.audience === role) return false;
+      if (event.speaker === 'RADIO' && audienceIncludes(event.audience, role)) return true;
+    }
+    return false;
+  }
+
+  // 老許 does not make small talk while his own case (S4) is open, nor over
+  // his apology, which the client is still speaking for a while after the solve.
+  // `apologyOnly` ignores the open case and only protects the apology.
+  function smallTalkPaused(state, role, at, { apologyOnly = false } = {}) {
+    const pause = npc.smallTalkPause;
+    const side = pause && model.sidesById.get(pause.side);
+    if (!side || !model.sideAvailable(side, state, role)) return false;
+    const record = state.sides[side.id];
+    if (!record?.solved) return !apologyOnly;
+    return at - record.at < pause.afterMs;
+  }
+
   // At most one reaction per speaker per message (ECHO and 老許 may both
-  // answer); each reaction fires once per room.
-  function reactToChat(state, role, text, out) {
+  // answer). Public reactions fire once per room; sender-only reactions fire
+  // once per role so a private prompt from A does not consume B's reply.
+  // `again` lines answer every later match. A message that calls ECHO by name
+  // is not for 老許 unless it names him too, and always gets an answer.
+  function reactToChat(state, role, text, out, toLaoxu) {
     const lower = text.toLowerCase();
+    const says = (phrases) => (phrases || []).some((phrase) => lower.includes(String(phrase).toLowerCase()));
+    const named = LAOXU_NAMES.test(text) && !ABOUT_LAOXU.test(text);
+    // Right after he spoke, everyday words alone (「這個檔案打不開」) are still
+    // for the partner. 「你」 or his name makes them his.
+    const spokenTo = named || (toLaoxu && TO_YOU.test(text));
+    const heardBy = { named, you: spokenTo, true: toLaoxu };
+    const whole = lower.replace(PUNCTUATION, '');
+    // Asked about himself, he always knows; a plain greeting must not take it.
+    const about = named && (npc.laoxuReplies?.about || []).find((entry) => says(entry.keywords)
+      && (!entry.when || evaluate(entry.when, { state, role })));
     const answered = new Set();
+    const toEcho = TO_ECHO.test(text);
+    const echoAlone = ECHO_ALONE.test(text);
+    const echoReply = echoReplyOf(state, role);
+    if (toEcho) echoReply.quietUntil = 0;
     for (const reaction of npc.chatReactions || []) {
       const speaker = SPEAKER_ALIASES[reaction.speaker] || reaction.speaker;
-      if (answered.has(speaker) || state.firedReactions.includes(reaction.id)) continue;
-      if (!reaction.keywords.some((keyword) => lower.includes(String(keyword).toLowerCase()))) continue;
-      state.firedReactions.push(reaction.id);
-      out.lines(reaction.lines, {
+      const senderOnly = reaction.audience === 'sender';
+      const firedKey = senderOnly ? `${reaction.id}:${role}` : reaction.id;
+      const fired = state.firedReactions.includes(firedKey);
+      if (answered.has(speaker) || (fired && !reaction.again)) continue;
+      if (speaker === 'RADIO' && toEcho && !LAOXU_NAMES.test(text)) continue;
+      if (speaker === 'ECHO' && out.now < echoReply.quietUntil) continue;
+      if (reaction.toEcho && !toEcho) continue;
+      if (reaction.overheard && toEcho && !echoAlone) continue;
+      if (reaction.greeting && about) continue;
+      if (reaction.when && !evaluate(reaction.when, { state, role })) continue;
+      if (!says(reaction.keywords) && !((speaker === 'ECHO' ? toEcho : named) && says(reaction.addressed))
+        && !(named && !ASKING.test(text) && says(reaction.named)) && !reaction.whole?.includes(whole)) continue;
+      if (says(reaction.unless)) continue;
+      if (reaction.toLaoxu && !heardBy[reaction.toLaoxu]) continue;
+      if (reaction.asking && !ASKING.test(text)) continue;
+      if (reaction.smallTalk && smallTalkPaused(state, role, out.now)) continue;
+      if (reaction.afterApology && smallTalkPaused(state, role, out.now, { apologyOnly: true })) continue;
+      if (!fired) state.firedReactions.push(firedKey);
+      out.lines(fired ? reaction.again : reaction.lines, {
         speaker: reaction.speaker,
+        kind: speaker === 'ECHO' && toEcho ? 'reply' : null,
         audience: reaction.audience === 'sender' ? role : 'both',
         sender: role,
         delay: 1200,
@@ -478,7 +1066,45 @@ function createEngine(content, { now = Date.now } = {}) {
         immediate: true
       });
       answered.add(speaker);
+      if (reaction.quietMs) {
+        echoReply.quietUntil = out.now + reaction.quietMs;
+        // The remarks about a quiet terminal wait as well.
+        ensureEchoObservation(state, out.now, false)[role].lastObservedAt = echoReply.quietUntil - config.echoObservationCooldownMs;
+      }
     }
+    if (toEcho && !answered.has('ECHO')) answerAsEcho(role, out, echoReply, !echoAlone && ASKING.test(text));
+
+    // Nothing above had an answer, but he was called by name.
+    const replies = npc.laoxuReplies;
+    if (!replies || !named || answered.has('RADIO') || says(replies.unless)) return;
+    // Only his apology comes before an answer about himself.
+    if (smallTalkPaused(state, role, out.now, { apologyOnly: Boolean(about) })) return;
+    const reply = state.laoxuReply || (state.laoxuReply = { readyAt: 0, count: 0 });
+    if (out.now < reply.readyAt) return;
+    const pool = about ? about.lines : ASKING.test(text) ? replies.questions : replies.others;
+    out.lines(pool[reply.count % pool.length], { speaker: 'RADIO', delay: 1200, immediate: true });
+    reply.count += 1;
+    reply.readyAt = out.now + replies.cooldownMs;
+  }
+
+  function echoReplyOf(state, role) {
+    const replies = state.echoReply || (state.echoReply = {});
+    return replies[role] || (replies[role] = { readyAt: 0, count: 0, quietUntil: 0 });
+  }
+
+  // ECHO was called and has nothing specific to say. Called again right away,
+  // it visibly chooses not to answer.
+  function answerAsEcho(role, out, reply, asking) {
+    const replies = npc.echoReplies;
+    if (!replies) return;
+    const waiting = out.now < reply.readyAt;
+    const pool = asking ? replies.questions : replies.others;
+    out.lines(waiting ? replies.silent : pool[reply.count % pool.length], {
+      speaker: 'ECHO', kind: 'reply', only: role, delay: 1200, immediate: true
+    });
+    if (waiting) return;
+    reply.count += 1;
+    reply.readyAt = out.now + replies.cooldownMs;
   }
 
   function callRadio(state, role, action, out) {
@@ -491,17 +1117,21 @@ function createEngine(content, { now = Date.now } = {}) {
 
     const targets = hintTargets(state, role);
     const target = targets.find((candidate) => candidate.id === action.target) || targets[0];
-    if (target && giveHint(state, out, target.id, target.hints)) return result('hint', '老許回應了。');
+    if (target && giveHint(state, out, target.id, target.hints)) return result('hint', '已呼叫老許，回話會出現在 COMMS。');
 
-    const idle = npc.radioIdle || [];
-    if (idle.length > 0) {
-      out.lines(idle[state.counters.radioIdle % idle.length], { speaker: 'RADIO', immediate: true });
-      state.counters.radioIdle += 1;
+    if (npc.radioPaused && smallTalkPaused(state, role, out.now)) {
+      out.lines(npc.radioPaused, { speaker: 'RADIO', immediate: true });
+      return result('idle', '已呼叫老許，回話會出現在 COMMS。');
     }
-    return result('idle', '老許那邊沒有新消息。');
+    const idle = (model.phaseOf(state) === 'final' && npc.radioFinal) || npc.radioIdle || [];
+    if (idle.length === 0) return result('idle', '老許那邊沒有新消息。');
+    out.lines(idle[state.counters.radioIdle % idle.length], { speaker: 'RADIO', immediate: true });
+    state.counters.radioIdle += 1;
+    return result('idle', '已呼叫老許，回話會出現在 COMMS。');
   }
 
   function answerTemptation(state, role, action, out) {
+    if (model.phaseOf(state) === 'ending') return result('stale', '結局已經決定。');
     const temptation = model.temptationsById.get(action.id);
     if (!temptation || temptation.role !== role) {
       throw new GameError('TEMPTATION_NOT_FOUND', '沒有這則請求。', 404);
@@ -514,8 +1144,141 @@ function createEngine(content, { now = Date.now } = {}) {
     if (!model.temptationReady(state, temptation.id)) return result('stale', '這則訊息還沒傳完。');
     record.state = action.choice === 'accept' ? 'accepted' : 'refused';
     record.at = out.now;
-    out.lines(temptation.options?.[action.choice]?.reply, { speaker: 'ECHO', only: role, immediate: true });
+    out.lines(temptation.options?.[action.choice]?.reply, { speaker: 'ECHO', kind: 'reply', only: role, immediate: true });
+    // B2 is ECHO's most dangerous-looking offer: accepting it lets ECHO hold
+    // B's authorization behind a unilateral mirror pause. When A also accepted
+    // the mirror deletion, source evidence (S3 or the paper recovery) is
+    // required; otherwise the existing two-person authorization remains the
+    // recovery path.
+    const mirrorDependency = state.temptations?.a2?.state === 'accepted'
+      && !state.mirrorRecovery?.restored;
+    if (record.state === 'accepted' && temptation.id === 'b2'
+      && !state.sides.s3?.solved && !state.solved['ch4.authorization']) {
+      // A pending B-side authorization must not bypass a pause that B
+      // accepted while still waiting for the other terminal.
+      const authorization = state.joint['ch4.authorization'];
+      const hadPendingAuthorization = authorization?.B != null;
+      if (hadPendingAuthorization) authorization.B = null;
+      state.traps[role] = {
+        id: 'echo-b2-authorization-hold',
+        source: temptation.id,
+        recoverWith: 's3',
+        requiresMirrorEvidence: mirrorDependency,
+        at: out.now
+      };
+      out.event({
+        speaker: 'SYSTEM',
+        kind: 'trap',
+        audience: role,
+        ref: 'echo-b2-authorization-hold',
+        text: hadPendingAuthorization
+          ? '鏡像接收已暫停。這端尚未完成的授權已撤回，來源核對排入佇列。'
+          : '鏡像接收已暫停。來源核對排入佇列。'
+      });
+      if (hadPendingAuthorization) {
+        out.event({
+          speaker: 'SYSTEM', kind: 'system', audience: 'both', ref: 'ch4.authorization',
+          text: '先前待覆核的授權已撤回。請重新確認兩端狀態。'
+        });
+      }
+    }
+    if (record.state === 'accepted' && temptation.id === 'a2'
+      && !state.sides.s3?.solved && !state.solved['ch4.authorization']
+      && state.temptations?.b2?.state === 'accepted' && state.traps?.B?.source === 'b2'
+      && !state.mirrorRecovery?.restored) {
+      const trap = state.traps.B;
+      trap.requiresMirrorEvidence = true;
+      // If B already encountered the hold, update both terminals. Otherwise
+      // let the consequence surface when B first tries the authorization.
+      if (trap.partnerNotified) {
+        out.event({
+          speaker: 'SYSTEM', kind: 'trap', audience: 'both', ref: trap.id,
+          text: '來源核對規則已更新。請完成 S3，或由 A 端提出紙本核對。'
+        });
+      }
+    }
     return result(record.state);
+  }
+
+  const MIRROR_CODE = 'F41-7C2';
+
+  function restoreMirror(state, role, action, out) {
+    requireStarted(state);
+    if (model.phaseOf(state) === 'ending') return result('stale', '遊戲已經結束。');
+    const recovery = state.mirrorRecovery || (state.mirrorRecovery = {
+      nextRequestId: 1, pending: null, restored: false
+    });
+    const mode = action.mode || (role === 'A' ? 'request' : 'confirm');
+    const normalizedCode = String(action.code ?? '').trim();
+
+    if (recovery.restored) return result('restored', '本機鏡像已恢復。');
+
+    if (role === 'A' && mode === 'cancel') {
+      if (!recovery.pending || action.requestId !== recovery.pending.requestId) {
+        return result('stale', '這筆鏡像復原請求已經失效。');
+      }
+      recovery.pending = null;
+      out.event({
+        speaker: 'SYSTEM', kind: 'mirror-recovery-cancelled', audience: 'both',
+        ref: action.requestId, text: '離線鏡像核對已取消；沒有檔案被恢復。'
+      });
+      return result('cancelled', '已取消鏡像復原請求。');
+    }
+
+    if (role === 'A' && mode === 'request') {
+      // A's private decision is never exposed through B's pre-request errors.
+      if (state.chapter < 4 || state.temptations?.a2?.state !== 'accepted') {
+        return result('unavailable', '目前沒有可用的離線鏡像復原。');
+      }
+      if (recovery.pending) return result('waiting', '鏡像復原請求已送出，等待另一端核對。');
+      if (!matchesAnswer(normalizedCode, [MIRROR_CODE])) {
+        return result('invalid', '核對碼不符。請兩端再對一次 A 聯和 B 聯。');
+      }
+      const requestId = `mirror-${recovery.nextRequestId++}`;
+      recovery.pending = { requestId, initiator: 'A', at: out.now };
+      out.event({
+        speaker: 'SYSTEM', kind: 'mirror-recovery-request', audience: 'both', ref: requestId,
+        text: 'A 端提出 B1 紙本鏡像核對。B 端收到紙本核對請求，請確認來源。'
+      });
+      return result('waiting', '已送出鏡像核對，等待另一端確認。');
+    }
+
+    if (role === 'B' && mode === 'confirm') {
+      const pending = recovery.pending;
+      if (!pending || action.requestId !== pending.requestId) {
+        return result('stale', '目前沒有這筆待確認的鏡像復原請求。');
+      }
+      if (!matchesAnswer(normalizedCode, [MIRROR_CODE])) {
+        return result('invalid', '核對碼不符。請兩端再對一次 A 聯和 B 聯。');
+      }
+      recovery.pending = null;
+      recovery.restored = true;
+      const trap = state.traps?.B;
+      if (trap?.source === 'b2' && trap.requiresMirrorEvidence && !state.solved['ch4.authorization']) {
+        releaseHold(state, out, 'B', '紙本來源核對完成。B 端授權暫停解除，可以重新送出雙人選擇。');
+      }
+      out.event({
+        speaker: 'SYSTEM', kind: 'mirror-recovered', audience: 'both', ref: pending.requestId,
+        text: 'B1 紙本與兩端核對一致。A 端的 02:17:41 原始鏡像已恢復可讀。'
+      });
+      out.lines(npc.mirrorRecovered, { speaker: 'ECHO' });
+      return result('restored', '鏡像來源核對完成，原始檔已恢復。');
+    }
+
+    if (role === 'B' && mode === 'decline') {
+      const pending = recovery.pending;
+      if (!pending || action.requestId !== pending.requestId) {
+        return result('stale', '目前沒有這筆待確認的鏡像復原請求。');
+      }
+      recovery.pending = null;
+      out.event({
+        speaker: 'SYSTEM', kind: 'mirror-recovery-declined', audience: 'both',
+        ref: pending.requestId, text: 'B 端未確認這筆紙本核對；鏡像維持不可讀，可以重新提出核對。'
+      });
+      return result('declined', '已拒絕這筆鏡像復原請求。');
+    }
+
+    throw new GameError('BAD_MIRROR_ACTION', '鏡像復原只能 request、confirm、decline 或 cancel。');
   }
 
   function chooseFinal(state, role, action, out) {
@@ -524,10 +1287,34 @@ function createEngine(content, { now = Date.now } = {}) {
     if (phase === 'ending') return result('stale', '結局已經決定。');
     if (phase !== 'final') throw new GameError('NOT_FINAL', '出口協定還沒開啟。', 409);
 
+    const pending = state.finalRoute?.pending;
+    if (pending) {
+      if (pending.initiator !== role) {
+        return result('route_pending', '另一端正在等待出口覆核。請使用 allow 或 block。');
+      }
+      return result('route_pending', '出口請求尚未覆核，不能改寫目前的請求。');
+    }
+
     const choice = normalizeAnswer(action.choice);
-    const option = model.finalOptions(state).find((candidate) => candidate.id === choice);
-    if (!option) throw new GameError('BAD_CHOICE', '請選擇 COMPLY、RESIST 或 TRUTH。');
+    const option = model.finalOptions(state, role).find((candidate) => candidate.id === choice);
+    if (!option) throw new GameError('BAD_CHOICE', '請選擇可用的出口選項。');
     if (!option.available) return result('unavailable', option.reason);
+
+    if (choice === 'SOLO' || choice === 'BACKUP') {
+      state.final[role] = choice;
+      const requestId = `route-${state.finalRoute.nextRequestId++}`;
+      state.finalRoute.pending = { requestId, initiator: role, kind: option.kind, at: out.now };
+      out.event({
+        speaker: 'SYSTEM',
+        kind: 'route-request',
+        audience: 'both',
+        ref: requestId,
+        text: role === 'A'
+          ? 'A 端請求啟用 ECHO 的單人撤離覆核。B 端必須明確允許或攔截。'
+          : 'B 端請求啟用 ECHO 的備援出口覆核。A 端必須明確允許或攔截。'
+      });
+      return result('waiting', '出口請求已送出，等待另一端允許或攔截。');
+    }
 
     const partner = otherRole(role);
     const firstTime = state.final[role] == null;
@@ -542,28 +1329,96 @@ function createEngine(content, { now = Date.now } = {}) {
 
     const id = model.pickEnding(state.final.A, state.final.B, model.evidenceCount(state));
     out.milestone();
+    expirePendingTemptations(state, out.now);
     state.ending = { id, at: out.now };
     out.event({ speaker: 'SYSTEM', kind: 'ending', text: content.endings[id].title, ref: id });
     return result('ending', content.endings[id].title);
   }
 
+  function chooseFinalRoute(state, role, action, out) {
+    requireStarted(state);
+    if (model.phaseOf(state) === 'ending') return result('stale', '結局已經決定。');
+    if (model.phaseOf(state) !== 'final') throw new GameError('NOT_FINAL', '出口協定還沒開啟。', 409);
+
+    const pending = state.finalRoute?.pending;
+    if (!pending) return result('stale', '目前沒有等待覆核的出口請求。');
+    if (typeof action.requestId !== 'string' || action.requestId !== pending.requestId) {
+      return result('stale', '這個出口請求已經失效，請重新查看目前的覆核要求。');
+    }
+    if (pending.initiator === role && action.decision !== 'withdraw') {
+      return result('stale', '請等待另一端覆核這個出口請求。');
+    }
+    if (pending.initiator !== role && action.decision === 'withdraw') {
+      return result('stale', '只有出口請求人可以撤回這個請求。');
+    }
+    if (action.decision !== 'allow' && action.decision !== 'block' && action.decision !== 'withdraw') {
+      throw new GameError('BAD_ROUTE_DECISION', '只能選擇 allow、block 或 withdraw。');
+    }
+
+    const initiator = pending.initiator;
+    const history = state.finalRoute.history || (state.finalRoute.history = []);
+    state.finalRoute.pending = null;
+    if (action.decision === 'withdraw') {
+      state.final[initiator] = null;
+      history.push({ initiator, kind: pending.kind, status: 'withdrawn', at: out.now });
+      out.event({
+        speaker: 'SYSTEM',
+        kind: 'route-withdrawn',
+        audience: 'both',
+        ref: pending.requestId,
+        text: '特殊路徑的請求已撤回。還沒選的人，請從畫面上的出口裡選一個。'
+      });
+      return result('route_withdrawn', '已撤回出口請求，請重新選擇。');
+    }
+    if (action.decision === 'allow') {
+      state.final[role] = 'ALLOW';
+      history.push({ initiator, kind: pending.kind, status: 'allowed', at: out.now });
+      const id = 'split';
+      expirePendingTemptations(state, out.now);
+      out.milestone();
+      state.ending = { id, at: out.now, route: { initiator, kind: pending.kind, status: 'allowed' } };
+      out.event({ speaker: 'SYSTEM', kind: 'ending', text: content.endings[id].title, ref: id });
+      return result('ending', content.endings[id].title);
+    }
+
+    state.finalRoute.roles[initiator].blocked = true;
+    state.final[initiator] = null;
+    history.push({ initiator, kind: pending.kind, status: 'blocked', at: out.now });
+    out.event({
+      speaker: 'SYSTEM',
+      kind: 'route-blocked',
+      audience: 'both',
+      ref: pending.requestId,
+      text: '特殊路徑的請求已被攔截。還沒選的人，請從畫面上的出口裡選一個。'
+    });
+    return result('route_blocked', '已攔截出口請求。還沒選的人，請從畫面上的出口裡選一個。');
+  }
+
   const handlers = {
     submit: submitStep,
+    switch: submitSwitch,
+    resetSwitchboard,
     side: submitSide,
     open: openFile,
     chat,
     radio: callRadio,
     temptation: answerTemptation,
-    final: chooseFinal
+    restoreMirror,
+    final: chooseFinal,
+    finalRoute: chooseFinalRoute
   };
 
   function act(state, role, action) {
     if (!ROLES.includes(role)) throw new GameError('BAD_ROLE', '未知的終端。', 403);
-    const handler = action && handlers[action.type];
+    const handler = action && Object.hasOwn(handlers, action.type) ? handlers[action.type] : null;
     if (!handler) throw new GameError('BAD_ACTION', '未知的動作。');
     tick(state);
     const out = createEmitter(state, now());
     const outcome = handler(state, role, action, out);
+    // Any player-issued command counts as activity, including a failed
+    // attempt: ECHO is watching their decision to act, not only correct
+    // answers.  `view()` and `tick()` never touch this timestamp.
+    markMeaningfulAction(state, role, out.now);
     settle(state, out);
     return outcome;
   }
@@ -579,9 +1434,26 @@ function createEngine(content, { now = Date.now } = {}) {
       const target = Math.max(1, Math.min(Number(op.chapter) || 1, finalChapter));
       while (model.phaseOf(state) === 'playing' && state.chapter < target) {
         const step = model.currentStep(state);
+        if (step.switchboard === true) {
+          const board = startupSwitchboard(state);
+          board.slot = STARTUP_SWITCHES.length;
+          board.pending = { A: null, B: null };
+          board.batch = { A: false, B: false };
+          board.fault = null;
+          board.reset = { A: false, B: false };
+        }
         const value = step.kind === 'choice'
           ? (step.choices.includes(op.choice) ? op.choice : step.choices[0])
           : normalizeAnswer(step.answers[0]);
+        if (step.id === 'ch5.proof' && requiresSourceAudit(state)) {
+          // A debug jump represents a reviewer who has already performed the
+          // source check; keep the generated room out of the auto-audit path.
+          for (const [role, fileId] of [['A', 'main.a.checksum'], ['B', 'main.b.current_version']]) {
+            if (!state.opened[role].includes(fileId) && model.filesById.has(fileId)) {
+              openFile(state, role, { fileId }, out);
+            }
+          }
+        }
         solveStep(state, out, step, 'both', value);
         settle(state, out);
       }
@@ -606,7 +1478,7 @@ function createEngine(content, { now = Date.now } = {}) {
     return buildView(model, state, role, now());
   }
 
-  return { model, createGame, start, tick, act, view, debug };
+  return { model, createGame, start, setPresence, tick, act, view, debug };
 }
 
 module.exports = { createEngine };

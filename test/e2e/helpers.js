@@ -6,8 +6,22 @@ const content = require('../../game/content');
 const filesById = new Map(content.files.map(file => [file.id, file]));
 const ALL_STEPS = content.chapters.flatMap(chapter => chapter.steps.map(step => ({ ...step, chapter: chapter.number })));
 
-async function newPlayer(browser, { width = 1440, height = 900, reducedMotion = 'reduce' } = {}) {
+// fastText: test-only switch that makes COMMS lines near-instant
+// (localStorage['orpheus.fastText'] = '1'). One test keeps real pacing.
+async function newPlayer(browser, { width = 1440, height = 900, reducedMotion = 'reduce', fastText = true } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
+  // Font delivery is optional for the game and must not make local tests
+  // depend on an external network or an unrelated font service outage.
+  await context.route(/^https:\/\/fonts\.(?:googleapis|gstatic)\.com\//, route => route.abort());
+  if (fastText) {
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('orpheus.fastText', '1');
+      } catch {
+        // ignore
+      }
+    });
+  }
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
@@ -37,7 +51,8 @@ async function settle(page, { timeout = 30000 } = {}) {
     const busy = await page.locator('body[data-fx="busy"]').count();
     if (!overlays && !busy) return;
     if (Date.now() > deadline) throw new Error('effects never settled');
-    if (overlays) await page.mouse.click(4, 4);
+    // Not while it fades out: the click could land on the page and move the focus.
+    if (await page.locator('.fx-overlay:not(.fx-fade-out)').count()) await page.mouse.click(4, 4);
     await page.waitForTimeout(150);
   }
 }

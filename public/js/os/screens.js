@@ -59,7 +59,7 @@ export function createWaiting(root) {
         el('span', { text: `┌─ ORPHEUS FACILITY OS · NODE 07 · 觀測室 ${role}` }),
         el('span', { class: 'w-fill', 'aria-hidden': 'true' }),
         el('span', { text: '─┐', 'aria-hidden': 'true' })),
-      el('p', { class: 'w-line', text: `受試者終端 ${role} 已上線。等待第二具終端連線……` }),
+      el('p', { class: 'w-line', text: `受試者終端 ${role} 已上線。等待第二台終端機連線……` }),
       el('div', { class: 'w-code-label', text: 'ROOM CODE · 房號' }),
       bigTextNode(code, 'w-code'),
       el('div', { class: 'w-code-plain', 'aria-label': `房號 ${code.split('').join(' ')}`, text: code }),
@@ -71,7 +71,8 @@ export function createWaiting(root) {
         el('p', { text: '1. 請對方用自己的電腦或手機打開這個網站。' }),
         el('p', { text: '2. 在首頁按 [2] 加入連線，輸入上面的房號。' }),
         el('p', { text: '   或者，直接把邀請連結傳給對方。' }),
-        el('p', { text: '3. 兩具終端都連上後，系統會自動開機。' })),
+        el('p', { text: '3. 兩台終端機都連上後，系統會自動開機。' }),
+        el('p', { text: '同一個瀏覽器只能當一位受試者。想自己試玩兩邊，請用無痕視窗開第二台。' })),
       el('div', { class: 'w-foot', text: '兩個觀測室彼此看不見，只能靠對講機溝通。' })
     ));
 
@@ -98,23 +99,209 @@ export function createWaiting(root) {
 }
 
 // ---------------------------------------------------------------- final choice
-export function createFinal({ root, act, onClose }) {
+const SETTLE_MS = 700; // longer than a double click
+
+export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = () => true }) {
   let lastSig = '';
   let closed = false;
+  let lastIncoming = null;
   let message = null;
+  // Disabling a focused button drops the focus before the redraw can see it.
+  let keepFocus = false;
+  let offerId = null; // ECHO's offer as last drawn here
+  let shownOfferId = null; // …and actually on screen
+  const holdFocus = () => { keepFocus = root.contains(document.activeElement); };
+
+  // The exits move when a request or an offer appears or goes away. A second
+  // click aimed at what was there before must not pick an ending, so for a
+  // moment nothing that decides can be pressed.
+  const DECIDES = '.final-option, .final-route-action, [data-temptation-choice]';
+  let lastLayout = null;
+  let settledAt = 0;
+  let settleTimer = null;
+  function holdStill(ms = SETTLE_MS) {
+    settledAt = Math.max(settledAt, performance.now() + ms);
+    root.querySelectorAll(DECIDES).forEach(button => button.setAttribute('aria-disabled', 'true'));
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      root.querySelectorAll(DECIDES).forEach(button => button.removeAttribute('aria-disabled'));
+    }, settledAt - performance.now());
+  }
+  // mousedown too, so the ignored press does not leave the keyboard on an exit.
+  // Each ignored press starts the wait again.
+  for (const type of ['mousedown', 'click']) {
+    root.addEventListener(type, event => {
+      if (performance.now() >= settledAt || !event.target.closest(DECIDES)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      holdStill();
+    }, true);
+  }
 
   function render(view) {
     const final = view.final;
     if (!final) return;
-    const sig = JSON.stringify([final, view.evidence && view.evidence.count]);
+    const temptation = view.temptation || null;
+    offerId = temptation && temptation.id;
+    const partner = view.partner || {};
+    const sig = JSON.stringify([final, partner.present, view.evidence && view.evidence.count, final.pendingRoute || null,
+      temptation && [temptation.id, temptation.title, temptation.message, temptation.options]]);
     if (sig === lastSig) return;
     lastSig = sig;
     const focusId = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.choice : null;
+    const routeFocus = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.routeDecision : null;
+    const hadFocus = keepFocus || Boolean(document.activeElement && root.contains(document.activeElement));
+    keepFocus = false;
+
+    const pendingRoute = final.pendingRoute || null;
+    const routeIsMine = pendingRoute && pendingRoute.initiator === (view.me && view.me.role);
+    const routeIsIncoming = pendingRoute && !routeIsMine;
+    const routeBusy = { value: false };
+
+    const routeLabel = pendingRoute && pendingRoute.kind === 'backup' ? '備援出口' : '單人撤離路徑';
+    const routeText = pendingRoute
+      ? (routeIsMine
+        ? `你已送出「${routeLabel}」請求。等待對方回覆；你不能代替對方決定。`
+        : `對方請求啟用「${routeLabel}」。你可以允許，或攔截並返回出口選擇；攔截後該路徑將取消，之後不可再次提出。`)
+      : '';
+    // The receiver may already have committed an ordinary exit before the
+    // special route arrived. Keep that choice private (the requester only
+    // receives partnerChosen) while making the replacement semantics explicit
+    // to the person who must consent.
+    const ordinaryChoice = routeIsIncoming && final.mine
+      && !['SOLO', 'BACKUP', 'ALLOW'].includes(final.mine);
+    const routeChoiceCopy = routeIsIncoming
+      ? (ordinaryChoice
+        ? '你已送出普通出口選擇。允許會取代你先前的選擇並直接結束；攔截則保留它。'
+        : '你尚未送出普通出口選擇。允許會直接結束這次撤離；攔截後你仍可選擇普通出口。')
+      : '';
+    const routeEvidence = pendingRoute && pendingRoute.evidenceFound
+      ? 'S3 證據已找到，可供人工核對。'
+      : pendingRoute
+        ? '還沒找到 S3 證據。你仍然可以允許，只是這個請求的來源沒有人核對過。'
+        : '';
+    const routeRisk = pendingRoute
+      ? (routeIsMine
+        ? '風險：放行不代表雙人安全撤離。ECHO 會先嘗試開你的門，對方可能仍被留在房內。'
+        : '風險：允許不代表雙人安全撤離。ECHO 會先嘗試開啟請求人那一端的門，你可能仍被留在房內。')
+      : '';
+    const s1Found = (view.evidence?.items || []).some(item => item.id === 's1');
+    const route = pendingRoute ? el('section', {
+      class: `final-route ${routeIsIncoming ? 'is-incoming' : 'is-outgoing'}`,
+      role: 'region',
+      'aria-labelledby': 'final-route-title'
+    },
+      el('h2', { id: 'final-route-title', class: 'final-route-title', text: `── ECHO 路徑請求：${routeLabel} ──` }),
+      el('p', { class: 'final-route-copy', text: routeText }),
+      routeChoiceCopy ? el('p', {
+        class: `final-route-choice ${ordinaryChoice ? 'has-choice' : 'no-choice'}`,
+        text: routeChoiceCopy
+      }) : null,
+      el('p', { class: 'final-route-risk', text: routeRisk }),
+      el('p', { class: `final-route-evidence ${pendingRoute.evidenceFound ? 'is-found' : 'is-missing'}`, text: routeEvidence }),
+      s1Found ? el('p', { class: 'final-route-evidence is-found', text: 'M-04 曾被剪接；ECHO 提供的畫面可能經過編排，判斷出口狀態時要留意。' }) : null,
+      routeIsIncoming || routeIsMine ? el('div', { class: 'final-route-actions', role: 'group', 'aria-label': routeIsIncoming ? '路徑請求回覆' : '路徑請求操作' },
+        routeIsIncoming ? el('button', {
+          type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'allow' },
+          text: '[ 允許撤離路徑 ]'
+        }) : null,
+        routeIsIncoming ? el('button', {
+          type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'block' },
+          text: '[ 攔截並返回出口選擇 ]'
+        }) : null,
+        routeIsMine ? el('button', {
+          type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'withdraw' },
+          text: '[ 撤回請求 ]'
+        }) : null) : null
+    ) : null;
+
+    // A private ECHO offer can finish arriving after EXIT opens. Keep it in
+    // this overlay so the player does not have to guess that a whisper is
+    // waiting behind the final screen. It is role-scoped by the server's
+    // view; the other terminal receives no temptation data here.
+    const whisper = temptation ? el('section', {
+      class: 'final-whisper',
+      role: 'region',
+      'aria-labelledby': 'final-whisper-title'
+    },
+      el('div', { class: 'tempt-head' },
+        el('span', { id: 'final-whisper-title', text: 'ECHO · 私訊' }),
+        el('span', { class: 'tempt-title', text: temptation.title || '' })),
+      el('div', { class: 'tempt-note', text: '只有你看得到這則訊息。也可以先略過，直接選擇撤離方式。' }),
+      el('div', { class: 'final-whisper-copy' },
+        ...(temptation.message || []).map(text => el('p', { text }))),
+      el('div', { class: 'tempt-actions final-whisper-actions' },
+        ...(temptation.options || []).map(option => el('button', {
+          type: 'button', class: `btn tempt-${option.id}`,
+          text: `[ ${option.label} ]`,
+          dataset: { temptationChoice: option.id }
+        })))
+    ) : null;
+
+    async function answerWhisper(choice) {
+      if (!whisper || whisper.dataset.busy === 'true') return;
+      whisper.dataset.busy = 'true';
+      holdFocus();
+      whisper.querySelectorAll('button').forEach(button => { button.disabled = true; });
+      const response = await act({ type: 'temptation', id: temptation.id, choice });
+      if (!response.ok) {
+        whisper.dataset.busy = 'false';
+        whisper.querySelectorAll('button').forEach(button => { button.disabled = false; });
+        message.textContent = response.message || response.result?.message || '私訊回覆失敗，請再試一次。';
+        return;
+      }
+      const next = response.view;
+      if (next && next.phase === 'final' && next.final) {
+        lastSig = '';
+        render(next);
+        message.classList.add('is-ok');
+        message.textContent = response.result?.message || '私訊已記錄。';
+      }
+    }
+
+    if (whisper) whisper.querySelectorAll('[data-temptation-choice]').forEach(button => {
+      button.addEventListener('click', () => answerWhisper(button.dataset.temptationChoice));
+    });
+
+    async function decideRoute(decision) {
+      if (routeBusy.value || !pendingRoute) return;
+      if (routeIsMine && decision !== 'withdraw') return;
+      if (routeIsIncoming && decision === 'withdraw') return;
+      routeBusy.value = true;
+      holdFocus();
+      route.querySelectorAll('.final-route-action').forEach(button => { button.disabled = true; });
+      const response = await act({ type: 'finalRoute', decision, requestId: pendingRoute.requestId });
+      if (!response.ok) {
+        lastSig = '';
+        render(response.view?.phase === 'final' ? response.view : view);
+        message.textContent = response.message || response.result?.message || '路徑回覆失敗，請再試一次。';
+        return;
+      }
+      const next = response.view;
+      if (next && next.phase === 'final' && next.final) {
+        lastSig = '';
+        render(next);
+        const status = response.result?.status;
+        // A receiver who had already committed an ordinary choice does not
+        // need to choose again after blocking. The server keeps it, so the
+        // overlay should say so instead of repeating the generic reselect copy.
+        message.classList.add('is-ok');
+        message.textContent = status === 'route_blocked' && ordinaryChoice
+          ? '已攔截出口請求。你先前的普通出口選擇已保留。'
+          : response.result?.message || (next.final.pendingRoute
+            ? '路徑請求尚未完成，請再試一次。'
+            : '出口請求已撤回，現在可以重新選擇。');
+      }
+    }
+
+    if (route) route.querySelectorAll('.final-route-action').forEach(button => {
+      button.addEventListener('click', () => decideRoute(button.dataset.routeDecision));
+    });
 
     const options = el('div', { class: 'final-options', role: 'group', 'aria-label': '撤離選項' });
     for (const option of final.options || []) {
       const chosen = final.mine === option.id;
-      const disabled = option.available === false || Boolean(final.mine);
+      const disabled = Boolean(pendingRoute) || option.available === false || chosen;
       const button = el('button', {
         type: 'button',
         class: `final-option ${chosen ? 'is-chosen' : ''} ${option.available === false ? 'is-locked' : ''}`,
@@ -125,14 +312,17 @@ export function createFinal({ root, act, onClose }) {
       el('span', { class: 'fo-id', text: `[ ${option.id} ]` }),
       el('span', { class: 'fo-label', text: option.label || '' }),
       option.desc ? el('span', { class: 'fo-desc', text: option.desc }) : null,
-      option.available === false ? el('span', { class: 'fo-reason', text: `[鎖定] ${option.reason || '條件不足'}` }) : null);
+      // While a request is open every option is locked for the same reason,
+      // which the request above already gives.
+      option.available === false && !pendingRoute ? el('span', { class: 'fo-reason', text: `[鎖定] ${option.reason || '條件不足'}` }) : null);
       button.addEventListener('click', async () => {
+        holdFocus();
         options.querySelectorAll('button').forEach(b => { b.disabled = true; });
         const response = await act({ type: 'final', choice: option.id });
-        if (!response.ok) {
-          message.textContent = response.message;
+        if (!response.ok || ['unavailable', 'stale'].includes(response.result?.status)) {
           lastSig = '';
-          render(view);
+          render(response.view?.phase === 'final' ? response.view : view);
+          message.textContent = response.message || response.result?.message || '目前無法送出，請再試一次。';
         }
       });
       options.append(button);
@@ -142,34 +332,81 @@ export function createFinal({ root, act, onClose }) {
     const evidence = el('div', { class: 'final-evidence' },
       el('div', { class: 'fe-title', text: `已取得證據 ${ev.count}/${ev.total}` }),
       ...(ev.items || []).map(item => el('div', { class: 'fe-item', text: `◆ ${item.title}` })),
-      ev.count === 0 ? el('div', { class: 'fe-item t-dim', text: '（沒有任何證據）' }) : null);
+      ev.count === 0 ? el('div', { class: 'fe-item t-dim', text: '（沒有任何證據）' }) : null,
+      ...(final.sourceNotes || []).map(text => el('div', { class: 'fe-missing', text: `⚠ ${text}` })));
 
-    let waitText = '兩端各自選擇。對方看不到你的選擇，直到雙方都送出。';
-    if (final.mine && !final.partnerChosen) waitText = `你選了 ${final.mine}。等待對方`;
-    if (!final.mine && final.partnerChosen) waitText = '對方已經做出選擇。輪到你了。';
-    if (final.mine && final.partnerChosen) waitText = '雙方都已送出。主控台處理中';
+    let waitText = '兩端各自選擇，對方看不到你的選擇。雙方都送出就定案，不會重來。';
+    // Rules, not preferences: what a split vote does.
+    const truthOpen = (final.options || []).some(option => option.id === 'TRUTH' && option.available !== false);
+    const splitRule = `兩端選的不一樣時：只有一端選 COMPLY，後面由 ECHO 處理。${truthOpen
+      ? '一端選 RESIST、一端選 TRUTH，就照 RESIST 手動撤離，紀錄不會公開。' : ''}`;
+    // A request is not a choice yet: it waits for an answer.
+    if (routeIsMine) waitText = `你選了 ${final.mine}。等待對方回覆；撤回請求後才可重新選擇。`;
+    else if (routeIsIncoming) {
+      waitText = ordinaryChoice
+        ? '對方的請求在等你回覆。請明確允許或攔截；攔截後保留你原本的選擇。'
+        : '對方的請求在等你回覆。請明確允許或攔截；攔截後你可以再選普通出口。';
+    } else if (final.mine) {
+      waitText = final.partnerChosen ? '雙方都已送出。主控台處理中' : `你選了 ${final.mine}。等待對方；對方送出前仍可更改。`;
+    } else if (final.partnerChosen) waitText = '對方已經做出選擇。輪到你了。';
+    const partnerState = routeIsMine ? '還沒回覆你的請求'
+      : routeIsIncoming ? '提出請求，等你回覆'
+        : final.partnerChosen ? '已經選了' : '還沒選';
     message = el('div', { class: 'final-msg', role: 'status' });
 
-    root.replaceChildren(el('div', { class: 'final-box', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'final-title' },
-      el('div', { class: 'final-head' },
-        el('span', { id: 'final-title', text: '╔══ EXIT PROTOCOL ══╗' }),
-        el('span', { class: 'final-sub', text: '[ORPHEUS] 撤離程序需要兩端各自確認。' })),
-      bigTextNode('EXIT', 'final-big'),
-      options,
-      evidence,
+    const progress = [
       el('div', { class: `final-wait ${final.mine ? 'is-waiting' : ''}` },
         final.mine ? el('span', { class: 'heartbeat', 'aria-hidden': 'true', text: '♥' }) : null,
         el('span', { text: waitText }),
-        final.mine && !final.partnerChosen ? el('span', { class: 'w-dots blink', text: '…' }) : null),
+        routeIsMine || (final.mine && !final.partnerChosen) ? el('span', { class: 'w-dots blink', text: '…' }) : null),
+      // Whether they have chosen, never what.
+      el('div', { class: `final-partner ${partner.present ? '' : 'is-offline'}` },
+        el('span', { 'aria-hidden': 'true', text: partner.present ? '● ' : '○ ' }),
+        `${partner.name || '對方'}：${partner.present ? '在線上' : '離線中，回來後可以繼續'} · ${partnerState}`)
+    ];
+
+    root.replaceChildren(el('div', { class: 'final-box', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'final-title' },
+      el('div', { class: 'final-head' },
+        el('span', { id: 'final-title', tabindex: '-1', text: '╔══ EXIT PROTOCOL ══╗' }),
+        el('span', { class: 'final-sub', text: '[ORPHEUS] 撤離程序需要兩端各自確認。' })),
+      pendingRoute ? null : bigTextNode('EXIT', 'final-big'),
+      whisper,
+      route,
+      // Next to the request, not below the locked options and off the screen.
+      ...(pendingRoute ? progress : []),
+      options,
+      pendingRoute ? null : el('div', { class: 'final-rule', text: splitRule }),
+      evidence,
+      ...(pendingRoute ? [] : progress),
       message,
       el('div', { class: 'final-foot' },
-        el('span', { class: 't-dim', text: '也可以在終端輸入 choose RESIST 這樣的指令。' }),
+        el('span', { class: 't-dim', text: '可以先用對講機跟對方討論。也能在終端輸入 choose RESIST 這樣的指令。' }),
+        el('button', { type: 'button', class: 'btn final-talk', text: '[ 對講機 ]', onclick: () => { hide(true); onTalk(); } }),
         el('button', { type: 'button', class: 'btn', text: '[ 返回終端 ]', onclick: () => hide(true) }))
     ));
+    const layout = JSON.stringify([temptation && temptation.id, pendingRoute && pendingRoute.requestId]);
+    if (layout !== lastLayout) holdStill();
+    else if (performance.now() < settledAt) holdStill(0);
+    lastLayout = layout;
     if (focusId) {
-      const again = root.querySelector(`[data-choice="${focusId}"]`);
-      if (again) again.focus();
-    }
+      const selected = root.querySelector(`[data-choice="${focusId}"]`);
+      if (selected && !selected.disabled) selected.focus();
+      else focusTitle();
+    } else if (routeFocus) {
+      const selected = root.querySelector(`[data-route-decision="${routeFocus}"]`);
+      if (selected && !selected.disabled) selected.focus();
+      else focusTitle();
+    } else if (hadFocus) focusTitle();
+  }
+
+  // Never focus an exit option for the player: a key they were already typing
+  // would press it. Someone in the middle of a sentence keeps their field, and
+  // so does the intercom, which stays visible on desktop.
+  function focusTitle() {
+    const active = document.activeElement;
+    if (active && active.matches('input') && (active.value || active.id === 'chat-input')) return;
+    const title = root.querySelector('#final-title');
+    if (title) title.focus({ preventScroll: true });
   }
 
   function hide(byUser = false) {
@@ -187,20 +424,38 @@ export function createFinal({ root, act, onClose }) {
         return;
       }
       render(view);
-      if (!closed && root.hidden) {
+      // A request that needs this player's answer brings the screen back even
+      // after they returned to the terminal.
+      const route = view.final && view.final.pendingRoute;
+      const incoming = route && route.initiator !== view.me.role ? route.requestId : null;
+      if (incoming && incoming !== lastIncoming) closed = false;
+      lastIncoming = incoming;
+      if (!closed && root.hidden && (incoming || canOpen())) {
         root.hidden = false;
+        root.scrollTop = 0; // a request's risk text is at the top
+        holdStill();
         sound.alarm();
-        const first = root.querySelector('.final-option:not([disabled])');
-        if (first) first.focus();
+        focusTitle();
+        onClose();
       }
+      if (!root.hidden) shownOfferId = offerId;
     },
+    offerShown: id => shownOfferId === id,
     open() {
       closed = false;
       root.hidden = false;
+      holdStill();
+      shownOfferId = offerId;
+      focusTitle();
       onClose();
     },
+    leave: () => hide(true),
+    suppress() {
+      root.hidden = true;
+    },
+    // Not on screen: the status bar offers the way back in.
     get closed() {
-      return closed;
+      return closed || root.hidden;
     }
   };
 }
@@ -224,11 +479,21 @@ export async function playEnding(root, view, { instant = false } = {}) {
   void root.offsetWidth;
   root.classList.add('is-lit');
 
-  const skip = instant ? { skipped: true, wait: () => Promise.resolve(), dispose() {} } : createSkip({ swallowKeys: false });
+  // Whatever the player was typing in must not swallow or trigger anything now.
+  if (!instant && document.activeElement) document.activeElement.blur();
+  const still = { skipped: true, wait: () => Promise.resolve(), dispose() {} };
+  let skip = still;
+  // One key or tap finishes the current paragraph only, never the whole ending.
+  const nextBeat = () => {
+    skip.dispose();
+    if (!instant) skip = createSkip({ swallowKeys: false });
+  };
+  let readOn = false;
   const wrap = el('div', { class: 'ending-wrap', role: 'document' });
   root.append(wrap);
   try {
-    await skip.wait(1800);
+    await (instant ? null : sleep(reducedMotion ? 400 : 1800));
+    nextBeat();
     const head = el('div', { class: 'ending-kicker', text: 'ORPHEUS · SESSION 17 · END OF RECORD' });
     const title = el('h1', { class: 'ending-title' });
     wrap.append(head, title);
@@ -237,13 +502,23 @@ export async function playEnding(root, view, { instant = false } = {}) {
     const lines = el('div', { class: 'ending-lines' });
     wrap.append(lines);
     for (const text of ending.lines || []) {
+      nextBeat();
       const p = el('p');
       lines.append(p);
       p.scrollIntoView({ block: 'end', behavior: instant ? 'auto' : 'smooth' });
       await typewrite(p, text, { speed: 32, skip });
       await skip.wait(900);
     }
-    await skip.wait(800);
+    let more = null;
+    if (!instant) {
+      nextBeat();
+      more = el('p', { class: 'ending-more', text: '▼ 按任意鍵或點擊，查看這次的紀錄' });
+      wrap.append(more);
+      more.scrollIntoView({ block: 'end', behavior: 'smooth' });
+      await skip.wait(30000);
+      readOn = skip.skipped;
+      if (readOn) more.remove();
+    }
 
     const me = view.me || {};
     const partner = view.partner || {};
@@ -264,6 +539,14 @@ export async function playEnding(root, view, { instant = false } = {}) {
       }
       return box;
     };
+    const finalChoiceLabel = value => ({
+      SOLO: 'SOLO（單人撤離請求）',
+      BACKUP: 'BACKUP（備援出口請求）',
+      ALLOW: 'ALLOW（允許對方路徑）',
+      COMPLY: 'COMPLY（讓 ECHO 接手）',
+      RESIST: 'RESIST（手動撤離）',
+      TRUTH: 'TRUTH（公開原始紀錄）'
+    }[value] || value || '未選擇');
     const section = (label, items) => {
       const box = el('section', { class: 'debrief-section' }, el('h2', { text: `── ${label}` }));
       const list = items.length ? items : ['（無）'];
@@ -271,12 +554,26 @@ export async function playEnding(root, view, { instant = false } = {}) {
       return box;
     };
     const auth = debrief.authorization || {};
+    const sourceAudit = debrief.authorizationAudit || {};
+    const sourceAuditText = sourceAudit.status === 'auto'
+      ? '校驗日期記在 ECHO 整理的摘要中，兩端沒有完成紙本與版本差異的人工核對。'
+      : sourceAudit.status === 'manual' && sourceAudit.recoveredFromAuto
+        ? '起初沿用 ECHO 整理的摘要，之後兩端補看紙本校驗簿與版本差異。'
+        : sourceAudit.status === 'manual'
+          ? '兩端查看紙本校驗簿與版本差異，完成來源核對。'
+          : null;
     const debriefBox = el('div', { class: 'debrief' },
       bigTextNode('DEBRIEF', 'debrief-big'),
       el('h2', { class: 'sr-only', text: 'DEBRIEF' }),
       evidenceSection(debrief.evidence || []),
       section('控制室授權', ['A', 'B'].filter(r => auth[r] !== undefined).map(r => `${nameOf(r)}：${auth[r] || '未表態'}`)),
-      debrief.finalChoices ? section('最後的選擇', ['A', 'B'].map(r => `${nameOf(r)}：${debrief.finalChoices[r] || '未選擇'}`)) : null,
+      sourceAuditText ? section('校驗來源', [sourceAuditText]) : null,
+      debrief.finalChoices ? section('最後的選擇', ['A', 'B'].map(r => `${nameOf(r)}：${finalChoiceLabel(debrief.finalChoices[r])}`)) : null,
+      (debrief.routeHistory || []).length ? section('出口路徑覆核', debrief.routeHistory.map(route => {
+        const kind = route.kind === 'backup' ? '備援出口' : '單人撤離';
+        const status = { allowed: '對方允許', blocked: '對方攔截', withdrawn: '本人撤回' }[route.status] || '狀態不明';
+        return `${nameOf(route.initiator)}提出${kind}：${status}。`;
+      })) : null,
       section('你做過的決定', (debrief.myChoices || []).map(itemText)),
       section('你不知道的事', (debrief.partnerSecrets || []).map(itemText)),
       section('用時', [debrief.durationMs ? formatClock(debrief.durationMs) : '--:--']),
@@ -286,7 +583,26 @@ export async function playEnding(root, view, { instant = false } = {}) {
       debriefBox.classList.add('fx-reveal');
       sound.chime();
     }
-    debriefBox.scrollIntoView({ block: 'start', behavior: instant ? 'auto' : 'smooth' });
+    const toDebrief = () => debriefBox.scrollIntoView({ block: 'start', behavior: instant ? 'auto' : 'smooth' });
+    if (instant || readOn) toDebrief();
+    else {
+      // Still on the last paragraph: the record waits below, and the prompt
+      // keeps its promise whenever they are ready.
+      const open = event => {
+        if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.target.closest('a')) return;
+        event.preventDefault();
+        window.removeEventListener('keydown', open);
+        root.removeEventListener('click', open);
+        more.remove();
+        toDebrief();
+      };
+      window.addEventListener('keydown', open);
+      root.addEventListener('click', open);
+    }
+    // Page keys and arrows scroll without a click first.
+    root.tabIndex = -1;
+    root.focus({ preventScroll: true });
     if (instant) wrap.scrollTop = 0;
   } finally {
     skip.dispose();
