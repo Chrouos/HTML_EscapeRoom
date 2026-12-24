@@ -95,9 +95,9 @@ test('room full, unknown room and bad code errors', async () => {
 
   const missing = await fetch(url('/rooms/000001'));
   assert.equal(missing.status, 404);
-  assert.equal(dataOf(await missing.text(), 'error'), '找不到房間 000001，可能已過期。');
+  assert.equal(dataOf(await missing.text(), 'error'), '找不到房間 000001。請再核對一次房號。號碼沒錯的話，請對方重新建立連線。');
   const missingJoin = await fetch(url('/rooms/join'), form({ roomCode: '000001' }));
-  assert.equal(dataOf(await missingJoin.text(), 'error'), '找不到房間 000001，可能已過期。');
+  assert.equal(dataOf(await missingJoin.text(), 'error'), '找不到房間 000001。請再核對一次房號。號碼沒錯的話，請對方重新建立連線。');
 
   const bad = await fetch(url('/rooms/join'), form({ roomCode: 'abc' }));
   assert.equal(bad.status, 400);

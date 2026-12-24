@@ -6,7 +6,7 @@ test('both terminals must confirm the startup sequence', async ({ browser }) => 
   try {
     expect(await unlock(game.A, 'ORPHEUS-17')).toBe('correct');
     expect(await unlock(game.A, 'AUX CORE EMERGENCY')).toBe('waiting');
-    await expect(game.B.locator('#comms-log')).toContainText('等你覆核');
+    await expect(game.B.locator('#comms-log')).toContainText('換你');
     expect(await unlock(game.B, 'AUX CORE EMERGENCY')).toBe('correct');
     await waitChapter(game.A, 2);
   } finally {
@@ -30,7 +30,7 @@ test('early emergency isolates the panel until both players reset it', async ({ 
     await run(game.A, 'reset', { waitFor: line => line.includes('等待另一端') });
     await run(game.B, 'reset', { waitFor: line => line.includes('已重置') });
     for (const name of ['AUX', 'CORE', 'EMERGENCY']) {
-      await run(game.A, `switch ${name}`, { waitFor: line => line.includes('等待另一端') });
+      await run(game.A, `switch ${name}`, { waitFor: line => line.includes('等對方') });
       await run(game.B, `switch ${name}`, { waitFor: line => line.includes('已確認') || line.includes('配電盤啟動') });
     }
     await waitChapter(game.A, 2);

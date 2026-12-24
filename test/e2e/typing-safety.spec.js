@@ -20,7 +20,7 @@ test('typing in the intercom while the exit screen opens never picks an exit', a
     await chat.click();
     await chat.pressSequentially('wait for ');
     await run(game.B, 'unlock MANUAL OVERRIDE');
-    await expect(game.A.locator('#final')).toBeVisible();
+    await expect(game.A.locator('#final')).toBeVisible({ timeout: 60000 });
     await chat.page().keyboard.type('me ok ');
     await expect(chat).toHaveValue('wait for me ok ');
     // While ACCESS GRANTED covers the page, Enter would only close it.
@@ -40,7 +40,7 @@ test('desktop players can talk beside the exit screen; Esc returns to the termin
   try {
     await atLastStep(game);
     await run(game.B, 'unlock MANUAL OVERRIDE');
-    await expect(game.B.locator('#final')).toBeVisible();
+    await expect(game.B.locator('#final')).toBeVisible({ timeout: 60000 });
     await settle(game.B);
     // settle() may click the empty margin, so check what matters: no exit has the keyboard.
     await expect(game.B.locator('.final-option:focus')).toHaveCount(0);
@@ -69,9 +69,9 @@ test('phones show the closing dialogue before the exit screen covers it', async 
     await expect(game.B.locator('.sb-exit')).toBeVisible();
     await expect(game.B.locator('#pane-comms')).toBeVisible();
     await expect(game.B.locator('#final')).toBeHidden();
-    await game.B.locator('.comms-ff').click();
-    await expect(game.B.locator('#comms-log')).toContainText('兩個人先講好', { timeout: 40000 });
-    await expect(game.B.locator('#final')).toBeVisible({ timeout: 40000 });
+    // At reading speed: skipping ahead would hide a screen that opens in a pause.
+    await expect(game.B.locator('#final')).toBeVisible({ timeout: 60000 });
+    await expect(game.B.locator('#comms-log')).toContainText('你們兩個先講好再按', { timeout: 1 });
     await game.B.getByRole('button', { name: '[ 對講機 ]' }).click();
     await expect(game.B.locator('#chat-input')).toBeFocused();
     await game.B.locator('.sb-exit').click();
@@ -86,14 +86,14 @@ test('after unlock from the shell, the next question takes a plain answer or a c
   const game = await startGame(browser);
   try {
     await run(game.A, 'unlock ORPHEUS-17', { waitFor: line => line.startsWith('✔') });
-    await run(game.A, 'aux core emergency', { waitFor: line => line.includes('等待另一端') });
+    await run(game.A, 'aux core emergency', { waitFor: line => line.includes('等對方') });
     await debug(game.A, game.code, { op: 'jump', chapter: 4 });
     await waitChapter(game.A, 4);
     await waitChapter(game.B, 4);
     await run(game.A, 'unlock LANTERN-042', { waitFor: line => line.startsWith('✔') });
     await settle(game.A);
     await game.A.locator('.seal-choices button', { hasText: 'VERIFY' }).last().click();
-    await expect(game.A.locator('#term-out')).toContainText('已送出，等待對方覆核');
+    await expect(game.A.locator('#term-out')).toContainText('等對方送出一樣的');
   } finally {
     await close(game);
   }
@@ -108,7 +108,7 @@ test('a choice button answers its own question even with a side case open', asyn
     await run(game.A, 'submit s3');
     await expect(game.A.locator('#term-prompt')).toContainText('CASE S3');
     await game.A.locator('.seal-choices button', { hasText: 'VERIFY' }).last().click();
-    await expect(game.A.locator('#term-out')).toContainText('已送出，等待對方覆核');
+    await expect(game.A.locator('#term-out')).toContainText('等對方送出一樣的');
     await expect(game.A.locator('#term-out')).not.toContainText('答案不符');
   } finally {
     await close(game);

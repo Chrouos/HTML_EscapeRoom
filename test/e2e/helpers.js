@@ -105,7 +105,7 @@ async function run(page, command, { waitFor = null, timeout = 15000 } = {}) {
   }
 }
 
-const isResult = line => line.startsWith('✔') || line.startsWith('✖') || line.includes('已送出') || line.includes('等待');
+const isResult = line => line.startsWith('✔') || line.startsWith('✖') || line.includes('已送出') || line.includes('等待') || line.includes('等對方');
 
 async function unlock(page, answer) {
   const output = await run(page, `unlock ${answer}`, { waitFor: isResult });

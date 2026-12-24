@@ -74,7 +74,7 @@ for (const size of [{ width: 1440, height: 900 }, phone]) {
       const now = B.locator('#term-now');
       await expect(now).toContainText('目前：啟動順序 0/3');
       await expect(B.locator('.seal-lamp')).toContainText('橘燈');
-      await run(A, 'switch AUX', { waitFor: line => line.includes('等待') });
+      await run(A, 'switch AUX', { waitFor: line => /等(待|對方)/.test(line) });
       await run(B, 'switch AUX');
       await expect(now).toContainText('啟動順序 1/3');
       for (const path of ['/private/startup_manual_p2.txt', '/staff/cafeteria_menu_0419.txt']) await run(B, `cat ${path}`);
@@ -109,7 +109,7 @@ test('the terminal shows the way forward at the exit, and the panel shows the pa
     await expect(final).not.toContainText('M-04 曾被剪接');
     await expect(final.locator('.final-partner')).toHaveText(/周岑：在線上 · 還沒選/);
     await A.getByRole('button', { name: '[ 返回終端 ]' }).click();
-    await expect(A.locator('#term-out')).toContainText('choose COMPLY、choose RESIST、choose TRUTH');
+    await expect(A.locator('#term-out')).toContainText('choose COMPLY 或 choose RESIST 或 choose TRUTH');
     expect((await run(A, 'unlock')).join('')).toContain('EXIT PROTOCOL');
     expect((await run(A, 'status')).join('')).toContain('EXIT 出口協定');
     await expect(A.locator('.sb-exit')).toBeVisible();

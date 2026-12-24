@@ -58,4 +58,4 @@ npm run check              # 全部
 - `views/`、`public/js/os/`、`public/css/os.css`：終端機介面與特效、音效。
 - `scripts/mock-server.js`：用小型示範內容開發介面。
 
-舊版的引擎、畫面與文件保留在 Git 歷史與 `docs/superpowers/`。
+舊版的引擎、畫面與文件只保留在 Git 歷史。

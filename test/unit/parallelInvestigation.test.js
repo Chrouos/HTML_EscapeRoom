@@ -35,8 +35,8 @@ test('chapter 3 exposes both investigations and accepts either order', () => {
   assert.equal(second.status, 'correct');
   game.advance(3000);
   const recordFirstLines = game.engine.view(game.state, 'A').events.map((event) => event.text);
-  assert.ok(recordFirstLines.some((text) => text.includes('日期你們已經先核過')));
-  assert.ok(!recordFirstLines.some((text) => text.includes('日期的話')));
+  assert.ok(recordFirstLines.some((text) => text.includes('日期你們剛剛對過')));
+  assert.ok(!recordFirstLines.some((text) => text.includes('至於日期')));
   assert.equal(game.view('A').chapter.id, 'ch4');
   assert.equal(game.state.temptations.a2.state, 'pending', 'A2 triggers exactly after timeline completion');
 
@@ -52,8 +52,8 @@ test('timeline-first keeps its original follow-up about checking the date', () =
   }).status, 'correct');
   game.advance(3000);
   const timelineFirstLines = game.engine.view(game.state, 'A').events.map((event) => event.text);
-  assert.ok(timelineFirstLines.some((text) => text.includes('日期的話')));
-  assert.ok(!timelineFirstLines.some((text) => text.includes('日期你們已經先核過')));
+  assert.ok(timelineFirstLines.some((text) => text.includes('至於日期')));
+  assert.ok(!timelineFirstLines.some((text) => text.includes('日期你們剛剛對過')));
   assert.equal(game.act('B', {
     type: 'submit', stepId: 'ch3.record', value: '2038-04-17'
   }).status, 'correct');
@@ -91,11 +91,11 @@ test('parallel idle nudges take turns and each investigation receives its own pr
   // Only one parallel prompt is emitted at the threshold; the next room tick
   // takes the other active investigation instead of flooding both at once.
   const firstTier = game.engine.view(game.state, 'A').events.filter((event) => event.kind === 'npc'
-    && /標籤跟保存規定|紙本觀測表/.test(event.text));
+    && /標籤在一邊|紙本觀測表/.test(event.text));
   assert.equal(firstTier.length, 1);
   game.advance(5000);
   const bothFirstTier = game.engine.view(game.state, 'A').events.filter((event) => event.kind === 'npc'
-    && /標籤跟保存規定|紙本觀測表/.test(event.text));
+    && /標籤在一邊|紙本觀測表/.test(event.text));
   assert.equal(bothFirstTier.length, 2);
   assert.notEqual(bothFirstTier[0].at, bothFirstTier[1].at);
 

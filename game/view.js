@@ -45,10 +45,23 @@ function buildView(model, state, role, now) {
       sourceNotes: model.sourceNotes(state, role),
       mine: state.final[role],
       partnerChosen: Boolean(state.final[partner]),
-      pendingRoute: model.pendingRoute(state)
+      pendingRoute: model.pendingRoute(state),
+      routeNotice: routeNotice(state, role)
     } : null,
     ending: phase === 'ending' ? endingView(model, state, role, partner) : null
   };
+}
+
+// What became of the last exit request, for the player who did not decide it.
+function routeNotice(state, role) {
+  const last = state.finalRoute?.history?.at(-1);
+  if (!last || state.finalRoute.pending) return null;
+  const mine = state.final[role];
+  if (last.initiator === role) {
+    return last.status === 'blocked' && !mine ? '對方攔截了你的出口請求，這條路不能再提了。請選別的出口。' : null;
+  }
+  if (last.status !== 'withdrawn') return null;
+  return mine ? `對方撤回了出口請求。你選的 ${mine} 還在。` : '對方撤回了出口請求。請選一個出口。';
 }
 
 function chapterState(state, index) {
@@ -200,7 +213,7 @@ function temptationSummary(model, state, role) {
       const outcome = state.temptations[temptation.id].state;
       let text = temptation.debrief?.[outcome] || '';
       if (temptation.id === 'a2' && outcome === 'accepted' && state.mirrorRecovery?.restored) {
-        text += '之後兩端核對 B1 紙本核對卡，重建了 02:17:41 的原始鏡像。';
+        text += '後來兩端核對 B1 紙本核對卡，把 02:17:41 的原始鏡像救了回來。';
       }
       return {
         id: temptation.id,

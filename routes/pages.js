@@ -12,7 +12,7 @@ function renderIndex(response, status, error, prefillCode = null) {
 }
 
 function notFoundMessage(code) {
-  return `找不到房間 ${code}，可能已過期。`;
+  return `找不到房間 ${code}。請再核對一次房號。號碼沒錯的話，請對方重新建立連線。`;
 }
 
 function createPageRoutes({ store }) {
@@ -32,7 +32,7 @@ function createPageRoutes({ store }) {
   router.post('/rooms/join', (request, response) => {
     const typed = request.body?.roomCode;
     const code = (typeof typed === 'string' ? typed : '').normalize('NFKC').replace(/\s+/g, '');
-    if (!isRoomCode(code)) return renderIndex(response, 400, '房間代碼是 6 位數字。', code.slice(0, 6) || null);
+    if (!isRoomCode(code)) return renderIndex(response, 400, '房號是 6 位數字。', code.slice(0, 6) || null);
     if (!store.hasRoom(code)) return renderIndex(response, 404, notFoundMessage(code), code);
 
     // Already holding a seat in this room (e.g. a double submit): just go in.

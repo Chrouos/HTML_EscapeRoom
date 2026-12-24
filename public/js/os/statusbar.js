@@ -2,6 +2,7 @@
 // (identity, chapter blocks, evidence, radio, help, sound, link glyph).
 import { el, formatClock, now } from './util.js';
 import { sound } from './sound.js';
+import { screenLevel } from './crt.js';
 
 const LOW_POWER_MS = 5 * 60000;
 
@@ -49,8 +50,10 @@ export function createStatusBar({ top, bottom, onRadio, onHelp, onEvidence, onMi
     const on = view.effects && view.effects.powerOn;
     powerLabel.textContent = depleted ? '備援耗盡 · ECHO 供電' : on ? '電力' : '備援電力';
     powerClock.textContent = depleted ? '00:00' : formatClock(remaining);
-    document.body.classList.toggle('power-low', started && !depleted && remaining < LOW_POWER_MS);
+    const powerLow = started && remaining < LOW_POWER_MS;
+    document.body.classList.toggle('power-low', powerLow && !depleted);
     document.body.classList.toggle('power-out', Boolean(depleted));
+    document.body.dataset.screen = screenLevel(view, { powerLow: powerLow || depleted });
 
     const readyAt = (view.radio && view.radio.readyAt) || 0;
     const wait = readyAt - now();
@@ -101,7 +104,7 @@ export function createStatusBar({ top, bottom, onRadio, onHelp, onEvidence, onMi
     setLink(status) {
       linkStatus = status;
       link.textContent = linkStatus === 'live' ? '◦' : '·';
-      link.title = linkStatus === 'live' ? '即時連線' : '輪詢中';
+      link.title = linkStatus === 'live' ? '即時連線' : '連線不穩，每幾秒更新一次';
       link.dataset.status = linkStatus;
     },
     tick

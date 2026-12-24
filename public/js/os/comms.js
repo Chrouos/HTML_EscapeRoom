@@ -20,7 +20,9 @@ const SPEED = { ECHO: 45, RADIO: 40, REC: 40, ORPHEUS: 12, SYSTEM: 12 };
 // was just refreshed, so it gets a longer allowance to finish its queue.
 const HISTORY_NEW_TAB_MS = 20000;
 const HISTORY_REFRESH_MS = 90000;
-const BACKLOG_FAST = 6; // more than this waiting → double speed
+// The later it gets, the less anyone waits before speaking (see crt.js).
+const URGENCY = { calm: 1, slipping: 0.75, lost: 0.55 };
+const BACKLOG_FAST = 16; // more than this waiting → double speed
 const BACKLOG_CALM = 3; // …until it drops to this
 
 // Test-only switch: localStorage['orpheus.fastText'] = '1' makes lines near-instant.
@@ -73,8 +75,8 @@ function cleanText(event) {
   const paths = newFilePaths(event);
   if (paths) {
     return paths.length === 1
-      ? `新檔案：${paths[0]} · 輸入 ls 查看`
-      : `新檔案 ×${paths.length}（${paths[0]} 等）· 輸入 ls 查看`;
+      ? `新檔案： ${paths[0]} · 可以在 TERMINAL 點開`
+      : `新檔案 ×${paths.length}（${paths[0]} 等）· 清單在 TERMINAL`;
   }
   let text = String(event.text || '');
   if (String(event.speaker).toUpperCase() === 'RADIO') text = text.replace(/^老許[：:]\s*/, '');
@@ -168,6 +170,21 @@ export function createComms({
     return { node, body, text, info };
   }
 
+  // Someone who keeps talking is named once, not on every line.
+  const SAME_BREATH_MS = 60000;
+  function appendRow(node, event, info) {
+    const last = log.lastElementChild;
+    node.dataset.at = String(event.at);
+    if (/^msg-(echo|radio|orpheus|rec)/.test(info.cls)) {
+      node.classList.add('msg-npc');
+      const same = last && last.classList.contains('msg-npc')
+        && last.querySelector('.msg-who').textContent === node.querySelector('.msg-who').textContent
+        && event.at - Number(last.dataset.at) < SAME_BREATH_MS;
+      node.classList.toggle('msg-more', Boolean(same));
+    }
+    log.append(node);
+  }
+
   function isShown(event) {
     if (!marker) return false;
     return event.at < marker.at || (event.at === marker.at && event.seq <= marker.seq);
@@ -191,7 +208,7 @@ export function createComms({
     const paths = newFilePaths(event);
     if (paths) node.title = paths.join('\n');
     body.textContent = text;
-    log.append(node);
+    appendRow(node, event, info);
     if (event.mine) scrollToEnd();
     else followOrTell();
     if (announceIt) announce(info.who, text);
@@ -229,7 +246,7 @@ export function createComms({
   function gapBefore(text) {
     if (FAST_TEXT || flushAll) return FAST_TEXT ? 30 : 0;
     if (reducedMotion) return 400;
-    return Math.min(2800, 700 + 20 * text.length) * factor();
+    return Math.min(2800, 700 + 20 * text.length) * factor() * URGENCY[document.body.dataset.screen || 'calm'];
   }
 
   // 老許's hints carry the question they are about; his story lines do not.
@@ -278,7 +295,7 @@ export function createComms({
       indicator.textContent = '';
     }
 
-    log.append(node);
+    appendRow(node, event, info);
     followOrTell();
     announce(info.who, text);
     if (key === 'ECHO') sound.glitch();
@@ -492,7 +509,7 @@ export function createComms({
     },
     visibleTemptation,
     get backlog() {
-      return pending.length + (current ? 1 : 0);
+      return pending.length + (running ? 1 : 0);
     },
     update(view) {
       // Once the partner's name is known, relabel their earlier lines too.

@@ -107,6 +107,20 @@ function runDeliveryScripts(content) {
   slow.advance(Math.max(0, slow.state.startedAt + powerMs - slow.clock.now()) + 60000);
   collectSeen(slow, seen);
 
+  // Side cases left for the exit: some lines are only said that late.
+  const late = createTestGame(content);
+  playToFinal(late, {
+    evidence: 0,
+    onStep(step, game) {
+      if (!/^ch[56]\./.test(step.id)) return;
+      for (const reaction of content.npc.chatReactions || []) {
+        game.act(reaction.role || 'A', { type: 'chat', text: chatFor(reaction) });
+      }
+    }
+  });
+  for (const side of content.sides) late.act('A', { type: 'side', sideId: side.id, value: side.answers[0] });
+  collectSeen(late, seen);
+
   const fast = createTestGame(content);
   playToFinal(fast, {
     evidence: 99,

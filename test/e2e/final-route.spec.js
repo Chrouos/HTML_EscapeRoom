@@ -12,7 +12,7 @@ async function openSoloRequest(game) {
   if (game.A.viewportSize().width < 1100) await game.A.locator('.os-tab[data-pane="term"]').click();
   expect(await unlock(game.A, 'MANUAL OVERRIDE')).toBe('waiting');
   expect(await unlock(game.B, 'MANUAL OVERRIDE')).toBe('correct');
-  await expect(game.A.locator('#final')).toBeVisible({ timeout: 20000 });
+  await expect(game.A.locator('#final')).toBeVisible({ timeout: 60000 });
   await game.A.locator('#final .final-option[data-choice="SOLO"]').click();
   await expect(game.B.locator('#final .final-route')).toBeVisible({ timeout: 20000 });
 }
@@ -29,7 +29,7 @@ async function openSoloRequestAfterOrdinary(game, { reloadReceiver = false } = {
   if (game.A.viewportSize().width < 1100) await game.A.locator('.os-tab[data-pane="term"]').click();
   expect(await unlock(game.A, 'MANUAL OVERRIDE')).toBe('waiting');
   expect(await unlock(game.B, 'MANUAL OVERRIDE')).toBe('correct');
-  await expect(game.B.locator('#final')).toBeVisible({ timeout: 20000 });
+  await expect(game.B.locator('#final')).toBeVisible({ timeout: 60000 });
   await game.B.locator('#final .final-option[data-choice="COMPLY"]').click();
   await expect(game.B.locator('#final .final-option[data-choice="COMPLY"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(game.A.locator('#final .final-option[data-choice="SOLO"]')).toBeEnabled();
@@ -59,8 +59,8 @@ test('incoming ECHO route can be allowed without exposing the private request', 
       expect(partner.y + partner.height).toBeLessThanOrEqual(foot.y);
     }
     await expect(game.B.locator('#final .final-route')).toContainText('單人撤離路徑');
-    await expect(game.B.locator('#final .final-route-choice')).toContainText('尚未送出普通出口選擇');
-    await expect(game.B.locator('#final .final-route-risk')).toContainText('不代表雙人安全撤離');
+    await expect(game.B.locator('#final .final-route-choice')).toContainText('你還沒選出口');
+    await expect(game.B.locator('#final .final-route-risk')).toContainText('你可能被留在裡面');
     await expect(game.B.locator('#final .final-route')).not.toContainText('你先出去');
     await game.B.locator('#final .final-route-action[data-route-decision="allow"]').click();
     await expectEnding(game.A, 'split');
@@ -91,12 +91,12 @@ test('a receiver who chose an ordinary exit can block a later route without losi
   try {
     await openSoloRequestAfterOrdinary(game, { reloadReceiver: true });
     await expect(game.B.locator('#final .final-route-choice')).toContainText('允許會取代你先前的選擇');
-    await expect(game.A.locator('#final .final-route')).not.toContainText('你已送出普通出口選擇');
+    await expect(game.A.locator('#final .final-route')).not.toContainText('你已經選了出口');
     await expect(game.A.locator('#final .final-route')).not.toContainText('COMPLY');
     await game.B.locator('#final .final-route-action[data-route-decision="block"]').click();
     await expect(game.B.locator('#final .final-route')).toHaveCount(0);
     await expect(game.A.locator('#final .final-route')).toHaveCount(0);
-    await expect(game.B.locator('#final .final-msg')).toContainText('先前的普通出口選擇已保留');
+    await expect(game.B.locator('#final .final-msg')).toContainText('你原本選的出口還在');
     await expect(game.B.locator('#final .final-option[data-choice="COMPLY"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(game.B.locator('#final .final-option[data-choice="COMPLY"]')).toBeDisabled();
   } finally {
@@ -114,6 +114,28 @@ test('a receiver who chose an ordinary exit can explicitly allow a later route o
     await expectEnding(game.A, 'split');
     await expectEnding(game.B, 'split');
     await expect(game.B.locator('#ending .debrief')).toContainText('周岑：ALLOW');
+  } finally {
+    await Promise.all(game.contexts.map(context => context.close()));
+  }
+});
+
+test('phone: a blocked request and the wait for the partner are explained above the footer', async ({ browser }) => {
+  const game = await startGame(browser, { width: 390, height: 780 });
+  const inSight = async (page, selector) => {
+    await page.locator('#final').evaluate(node => { node.scrollTop = 0; });
+    const [text, foot] = [await page.locator(selector).boundingBox(), await page.locator('#final .final-foot').boundingBox()];
+    expect(text.y + text.height).toBeLessThanOrEqual(foot.y);
+  };
+  try {
+    await openSoloRequest(game);
+    await game.B.locator('#final .final-route-action[data-route-decision="block"]').click();
+    await expect(game.A.locator('#final .final-msg')).toContainText('對方攔截了你的出口請求');
+    await inSight(game.A, '#final .final-msg');
+    await game.A.waitForTimeout(900); // the exits hold still for a moment after a change
+    await game.A.locator('#final [data-choice="RESIST"]').click();
+    await expect(game.A.locator('#final .final-wait')).toContainText('你選了 RESIST，等待對方');
+    await inSight(game.A, '#final .final-partner');
+    if (process.env.SHOTS) await game.A.screenshot({ path: `${process.env.SHOTS}/exit-phone.png` });
   } finally {
     await Promise.all(game.contexts.map(context => context.close()));
   }

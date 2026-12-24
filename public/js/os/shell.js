@@ -182,6 +182,7 @@ export function createShell({ term, fs, getView, act, ui }) {
         .replace(/^[─═]{24,}$/gm, line => line.slice(0, 20))
         .replace(/ \.{6,} /g, ' … ') // dot leaders; Morse code has at most five
         .replace(/觀測室 (?=[AB])/g, '觀測室\u00a0')
+        .replace(/：(?=\/)/g, '：\u200b')
       : file.body || '';
     if (firstOpen) {
       openedLocally.add(file.id);
@@ -284,7 +285,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     parallelSignature = JSON.stringify(steps.map(step => `${step.id}:${step.joint?.mine ? 1 : 0}:${step.joint?.partner ? 1 : 0}`));
     showParallelBlock(view, selected);
     restoreParallelDraft(selected.id);
-    term.print(`已選擇題目：${selected.title || selected.id}。可直接輸入答案；其他題仍可稍後處理。`, 't-hint');
+    term.print(`現在解這題：${selected.title || selected.id}。直接輸入答案就好，另一題等一下再做也可以。`, 't-hint');
     refreshPrompt();
     term.focus();
   }
@@ -302,7 +303,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     const number = view.chapter ? view.chapter.number : 0;
     const block = el('div', { class: 'seal-block' });
     block.append(el('div', { class: 'seal-title', text: `封條 ${pad2(number)} · ${step.title || ''}` }));
-    if (steps) {
+    if (steps && steps.length > 1) {
       const navigator = el('div', {
         class: 'parallel-seal',
         role: 'group',
@@ -310,7 +311,7 @@ export function createShell({ term, fs, getView, act, ui }) {
       });
       navigator.append(el('div', {
         class: 'parallel-seal-label',
-        text: '這兩題先做哪一題都可以。對方解開另一題，不會動到你正在打的字。'
+        text: '兩題都要解，先做哪一題都可以。'
       }));
       const choices = el('div', { class: 'parallel-seal-choices' });
       for (const candidate of steps) {
@@ -332,9 +333,9 @@ export function createShell({ term, fs, getView, act, ui }) {
     if (step.format) block.append(el('div', { class: 'seal-format', text: step.format }));
     if (step.mode === 'joint' && !step.switchboard) {
       const joint = step.joint || {};
-      let status = '這一道需要兩端都送出相同的答案。';
-      if (joint.mine && !joint.partner) status = '你已送出，等待對方覆核。';
-      if (!joint.mine && joint.partner) status = '對方已送出，等待你的覆核。';
+      let status = '兩端都要送出，答案一樣才會開。';
+      if (joint.mine && !joint.partner) status = '你已送出，等對方送出一樣的。';
+      if (!joint.mine && joint.partner) status = '對方送出了，換你。兩邊要一樣才算數。';
       block.append(el('div', { class: 'seal-joint', text: status }));
     }
     if (step.switchboard) {
@@ -372,7 +373,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     switchboardMount.replaceChildren();
     if (!board) return;
     const status = board.fault || board.resetMine || board.resetPartner
-      ? `${board.fault ? '緊急繼電器斷開' : '等待雙端取消'}。重置：你 ${board.resetMine ? '已確認' : '未確認'}／對方 ${board.resetPartner ? '已確認' : '未確認'}`
+      ? `${board.fault ? '緊急繼電器斷開' : '等待兩端取消'}。重置：你 ${board.resetMine ? '已確認' : '未確認'}／對方 ${board.resetPartner ? '已確認' : '未確認'}`
       : `配電盤 ${board.slot}/${board.total}　你 ${board.mine ? '已送出' : '待操作'}／對方 ${board.partner ? '已送出' : '待操作'}`;
     switchboardMount.append(el('div', { class: 'seal-joint', text: status }));
     // The lamp the startup manual tells them to wait for.
@@ -387,10 +388,10 @@ export function createShell({ term, fs, getView, act, ui }) {
     }
     switchboardMount.append(buttons);
     if (board.fault || board.mine || board.partner || board.slot > 0 || board.resetMine || board.resetPartner) switchboardMount.append(el('button', {
-      type: 'button', class: 'btn', text: board.fault ? '[ 重置配電盤 ]' : '[ 共同取消並重置 ]', disabled: board.resetMine ? true : null,
+      type: 'button', class: 'btn', text: board.fault ? '[ 重置配電盤 ]' : '[ 取消並重置 ]', disabled: board.resetMine ? true : null,
       onclick: () => resetSwitchboard()
     }));
-    switchboardMount.append(el('div', { class: 'seal-help', text: '一次按一個開關（或輸入 switch 加開關名稱），兩端都按同一個才算數。配電盤斷開時，兩端都要重置。' }));
+    switchboardMount.append(el('div', { class: 'seal-help', text: '一次按一個開關（或輸入 switch 加開關名稱），兩端按同一個才算數。' }));
     if (focused) {
       const buttons = [...switchboardMount.querySelectorAll('button:not([disabled])')];
       const target = buttons.find(button => button.textContent === focused) || buttons[0];
@@ -439,7 +440,7 @@ export function createShell({ term, fs, getView, act, ui }) {
       return;
     }
     const commands = final.options.filter(option => option.available !== false && option.id !== final.mine)
-      .map(option => `choose ${option.id}`).join('、');
+      .map(option => `choose ${option.id}`).join(' 或 ');
     term.print(final.mine
       ? `你選了 ${final.mine}，還在等對方。想改的話，輸入 ${commands}。${button}`
       : `封條都解開了，剩下選擇撤離方式：輸入 ${commands}。${button}`, 't-hint');
@@ -552,7 +553,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     }
     const before = stepId || (selected && selected.id);
     if (!before) {
-      term.print('目前沒有可提交的題目，請重新開啟封條。', 't-warn');
+      term.print('目前沒有題目可以送出，請重新打開封條。', 't-warn');
       return;
     }
     if (parallelSteps(view)) {
@@ -591,11 +592,11 @@ export function createShell({ term, fs, getView, act, ui }) {
         parallelDrafts.delete(before);
         mode = { type: 'lock', stepId: nextStep.id, number: next.chapter ? next.chapter.number : 0 };
         parallelSignature = JSON.stringify(remainingParallel.map(step => `${step.id}:${step.joint?.mine ? 1 : 0}:${step.joint?.partner ? 1 : 0}`));
-        term.print(`同一封條還有可處理題目：${remainingParallel.map(step => step.title || step.id).join('、')}。`, 't-hint');
+        term.print(`同一道封條還有：${remainingParallel.map(step => step.title || step.id).join('、')}。`, 't-hint');
         showParallelBlock(next, nextStep);
         const keptSubmitDraft = inputValue().trim();
         restoreParallelDraft(nextStep.id, { preserveInput: true });
-        if (keptSubmitDraft) term.print('等待期間輸入的新草稿已保留，請確認它是下一題的答案。', 't-hint');
+        if (keptSubmitDraft) term.print('你剛打的草稿已保留。送出前看一下，是不是這一題的答案。', 't-hint');
         refreshPrompt();
       } else if (sameSeal) {
         // The next question lives behind the same seal: show it right away.
@@ -611,10 +612,10 @@ export function createShell({ term, fs, getView, act, ui }) {
     } else if (status === 'waiting') {
       term.print(message || '已送出。對方也要在自己的終端輸入同一個答案。', 't-warn');
     } else if (status === 'blocked') {
-      term.print(`⚠ ${message || '這端的操作暫時受限。'}`, 't-warn');
+      term.print(`⚠ ${message || '這端現在不能操作。'}`, 't-warn');
       sound.buzz();
     } else if (status === 'mismatch') {
-      term.print(message || '兩端的選擇不一致，請重新討論後再送出。', 't-err');
+      term.print(message || '兩端選擇不一致。講好再送一次。', 't-err');
       sound.buzz();
     } else if (status === 'stale') {
       term.print(message || '這一道已經被解開了。', 't-dim');
@@ -623,11 +624,11 @@ export function createShell({ term, fs, getView, act, ui }) {
         const nextStep = remainingParallel.find(step => step.id !== before) || remainingParallel[0];
         parallelDrafts.delete(before);
         mode.stepId = nextStep.id;
-        term.print(`對方已完成原題，現在可處理：${nextStep.title || nextStep.id}。`, 't-hint');
+        term.print(`對方解開那一題了，換這題：${nextStep.title || nextStep.id}。`, 't-hint');
         showParallelBlock(next, nextStep);
         const keptStaleDraft = inputValue().trim();
         restoreParallelDraft(nextStep.id, { preserveInput: true });
-        if (keptStaleDraft) term.print('等待期間輸入的新草稿已保留，請確認它是下一題的答案。', 't-hint');
+        if (keptStaleDraft) term.print('你剛打的草稿已保留。送出前看一下，是不是這一題的答案。', 't-hint');
       } else if (next && next.step && next.chapter && next.chapter.number === chapterBefore) {
         term.print(`對方先解開了。同一道封條還有下一題：${next.step.title || ''}`, 't-hint');
         enterSeal();
@@ -647,7 +648,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     const view = getView();
     const side = ((view && view.sides) || []).find(s => String(s.id).toLowerCase() === String(sideId).toLowerCase());
     if (!side) {
-      term.print(`submit: 找不到支線 ${sideId}（evidence 可以看已開啟的支線）`, 't-err');
+      term.print(`submit: 找不到支線 ${sideId}（輸入 evidence 看目前有哪些）`, 't-err');
       return;
     }
     if (!value) {
@@ -697,7 +698,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     }
     const { status, message } = response.result || {};
     if (status === 'hint' || status === 'idle') ui.expectReply();
-    if (status === 'cooldown') term.print(message || '老許的對講機還在冷卻。', 't-warn');
+    if (status === 'cooldown') term.print(message || '老許的對講機還在充電。', 't-warn');
     else term.print(message || '已呼叫 CH-3，等老許回話。', 't-dim');
   }
 
@@ -734,7 +735,7 @@ export function createShell({ term, fs, getView, act, ui }) {
       return;
     }
     if (option.available === false) {
-      term.print(`choose: ${option.id} 目前無法選擇：${option.reason || '條件不足'}`, 't-err');
+      term.print(`choose: ${option.id} 現在不能選：${option.reason || '條件不足'}`, 't-err');
       return;
     }
     const response = await act({ type: 'final', choice: option.id });
@@ -748,28 +749,28 @@ export function createShell({ term, fs, getView, act, ui }) {
     if (!recovery || recovery.status === 'hidden') {
       // The same words whatever A decided in private.
       term.print(role() === 'B' && getView()?.chapter?.number >= 4
-        ? '紙本鏡像核對要由 A 端先提出，B 端才能確認。目前還沒有收到請求。'
-        : '目前沒有待處理的紙本鏡像核對。', 't-dim');
+        ? '紙本鏡像核對要由 A 端先提出，目前還沒有收到請求。'
+        : '目前沒有紙本鏡像要核對。', 't-dim');
       return;
     }
     if (recovery.status === 'restored') {
-      term.print('紙本核對已完成；A 端可以讀取本機鏡像。', 't-ok');
+      term.print('紙本核對完成，A 端可以讀本機鏡像了。', 't-ok');
       return;
     }
     const value = String(arg || '').trim();
     if (!value) {
-      if (recovery.canRequest) term.print('紙本備援：先讀 /private/mirror_check_a.txt，與 B 聯核對後輸入 mirror <完整核對碼>。', 't-hint');
-      else if (recovery.canConfirm) term.print('A 已提出紙本核對。讀 /private/mirror_check_b.txt，輸入 mirror <完整核對碼>；也可輸入 mirror decline 拒絕。', 't-hint');
-      else term.print('已提出核對，等待 B 確認；輸入 mirror cancel 可取消。', 't-warn');
+      if (recovery.canRequest) term.print('先讀 /private/mirror_check_a.txt，跟對方的 B 聯對過，再輸入 mirror <完整核對碼>。', 't-hint');
+      else if (recovery.canConfirm) term.print('A 提出了紙本核對。先讀 /private/mirror_check_b.txt，再輸入 mirror <完整核對碼>。不同意就輸入 mirror decline。', 't-hint');
+      else term.print('已提出核對，等待 B 確認。要取消就輸入 mirror cancel。', 't-warn');
       return;
     }
     const word = value.toLowerCase();
     if (recovery.canCancel && word !== 'cancel') {
-      term.print('核對請求已送出，請等 B 回覆；要取消可輸入 mirror cancel。', 't-warn');
+      term.print('核對請求已送出，等待 B 確認。要取消就輸入 mirror cancel。', 't-warn');
       return;
     }
     if ((word === 'cancel' && !recovery.canCancel) || (word === 'decline' && !recovery.canConfirm)) {
-      term.print('目前這端不能執行該操作。', 't-warn');
+      term.print('這端現在不能這樣做。', 't-warn');
       return;
     }
     let mode;
@@ -777,7 +778,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     else if (word === 'decline') mode = 'decline';
     else mode = recovery.canRequest ? 'request' : 'confirm';
     const response = await act({ type: 'restoreMirror', mode, code: value, requestId: recovery.requestId });
-    if (!response.ok) term.print(response.message || '鏡像核對未送出。', 't-err');
+    if (!response.ok) term.print(response.message || '鏡像核對沒有送出。', 't-err');
     else {
       const status = response.result?.status;
       term.print(response.result?.message || '已送出。', ['invalid', 'stale', 'unavailable'].includes(status) ? 't-warn' : 't-ok');
@@ -798,11 +799,11 @@ export function createShell({ term, fs, getView, act, ui }) {
       return;
     }
     if (mine && decision !== 'withdraw') {
-      term.print('route: 這是你送出的請求，不能代替對方回覆。', 't-err');
+      term.print('route: 這是你提出的請求，要等對方回覆。', 't-err');
       return;
     }
     if (!mine && decision === 'withdraw') {
-      term.print('route: 只有請求發起端可以撤回。', 't-err');
+      term.print('route: 只有提出請求的人可以撤回。', 't-err');
       return;
     }
     const response = await act({ type: 'finalRoute', decision, requestId: pending.requestId });
@@ -834,7 +835,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     const rows = [
       ['ls [路徑]', '列出資料夾內容'],
       ['cd <資料夾>', '切換資料夾（cd .. 回上一層）'],
-      ['cat <檔案>', '開啟檔案，也可以直接點左邊的檔案'],
+      ['cat <檔案>', ui.isPhone() ? '開啟檔案，也可以到 [FILES] 點選' : '開啟檔案，也可以直接點左邊的檔案'],
       ['tree', '顯示完整目錄'],
       ['unlock [答案]', '解目前的封條；不加答案會顯示題目'],
       ['switch <開關> / reset', '操作或重置配電盤'],
@@ -1000,7 +1001,7 @@ export function createShell({ term, fs, getView, act, ui }) {
     }
     const open = ((view && view.sides) || []).filter(side => !side.solved);
     if (open.length) {
-      term.print('尚可調查的疑點（點選開啟調查筆記）：', 't-hint');
+      term.print('還可以查的疑點（點一下打開筆記）：', 't-hint');
       for (const side of open) {
         const label = `${String(side.id).toUpperCase()} · ${side.title || ''}`;
         if (side.caseFile) {
@@ -1081,7 +1082,7 @@ export function createShell({ term, fs, getView, act, ui }) {
       case 'sound': soundCmd(rest[0]); break;
       case 'history': historyCmd(); break;
       default:
-        term.print(`bash: ${rawCmd}: command not found（輸入 help 查看指令${getView()?.step ? '；要回答封條請用 unlock <答案>' : ''}）`, 't-err');
+        term.print(`bash: ${rawCmd}: command not found（${getView()?.step ? '要回答封條，按下面的 [ 打開 ]；要跟對方說話，用 COMMS；' : ''}看指令，輸入 help）`, 't-err');
     }
   }
 
@@ -1173,11 +1174,11 @@ export function createShell({ term, fs, getView, act, ui }) {
           parallelSignature = signature;
           if (!submitting) {
             const draftNotice = keepLive
-              ? '等待期間輸入的新草稿已保留'
+              ? '你剛打的草稿已保留'
               : hadDraft
               ? '未送出的舊草稿已清除，避免誤送'
-              : '目前輸入已清空';
-            term.print(`對方已完成「${stepTitles.get(oldId) || '這一題'}」；${draftNotice}。現在切換到：${nextStep.title || nextStep.id}。`, 't-ok');
+              : '輸入列已清空';
+            term.print(`對方解開「${stepTitles.get(oldId) || '這一題'}」了。${draftNotice}。換這題：${nextStep.title || nextStep.id}。`, 't-ok');
             showParallelBlock(view, nextStep);
             if (!keepLive) restoreParallelDraft(nextStep.id);
           }
@@ -1189,7 +1190,7 @@ export function createShell({ term, fs, getView, act, ui }) {
         // and selector, but keep this terminal's selected item and input.
         parallelSignature = signature;
         showParallelBlock(view, selected);
-        term.print(`對方那邊有進展。你目前還在處理：${selected.title || selected.id}。`, 't-hint');
+        term.print(`對方解開另一題了。你還在解：${selected.title || selected.id}。`, 't-hint');
       }
     } else if (mode.type === 'lock' && (!view.step || view.step.id !== mode.stepId)) {
       const sameChapter = view.step && view.chapter && view.chapter.number === mode.number;

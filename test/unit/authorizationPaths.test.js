@@ -22,7 +22,7 @@ test('FOLLOW supplies the date shortcut but records an auto audit without source
   game.advance(30000);
   assert.ok(!game.view('A').events.some(event => /校驗日期是 2038-04-18/.test(event.text)), 'shortcut waits until the fragments are solved');
   const result = game.act('A', { type: 'submit', stepId: 'ch5.fragments', value: '2 4 1 3' });
-  assert.match(result.message, /ECHO.*捷徑/);
+  assert.match(result.message, /校驗日期 ECHO 會在對講機報給你們/);
   game.advance(12000);
   assert.ok(game.view('A').events.some(event => event.text.includes('2038-04-18')));
   assert.equal(finishProof(game).status, 'correct');
@@ -52,8 +52,10 @@ test('VERIFY blocks the proof until both source files have been opened', () => {
   assert.equal(game.view('A').authorizationAudit.status, 'pending');
   const blocked = game.act('A', { type: 'submit', stepId: 'ch5.proof', value: '2038-04-18' });
   assert.equal(blocked.status, 'blocked');
-  assert.match(blocked.message, /先開啟各自的來源檔案/);
+  assert.match(blocked.message, /你還沒看 \/private\/checksum_paper\.txt/);
   game.act('A', { type: 'open', fileId: 'main.a.checksum' });
+  assert.match(game.act('A', { type: 'submit', stepId: 'ch5.proof', value: '2038-04-18' }).message,
+    /對方還沒看 \/private\/current_version_diff\.txt/);
   game.act('B', { type: 'open', fileId: 'main.b.current_version' });
   assert.ok(!game.view('A').events.some(event => /校驗日期是 2038-04-18/.test(event.text)), 'VERIFY does not receive the shortcut');
   assert.equal(game.view('A').authorizationAudit.status, 'pending');

@@ -90,7 +90,7 @@ test('legacy full sequence remains joint but cannot accept another order', () =>
   const game = createTestGame(testContent);
   startStartup(game);
   assert.equal(game.act('A', { type: 'submit', stepId: STEP, value: 'AUX CORE STOP' }).status, 'wrong');
-  assert.match(game.act('A', { type: 'submit', stepId: STEP, value: 'AUX CORE STOP' }).message, /逐個操作/);
+  assert.match(game.act('A', { type: 'submit', stepId: STEP, value: 'AUX CORE STOP' }).message, /一個一個按/);
 
   const waiting = game.act('A', { type: 'submit', stepId: STEP, value: 'AUX CORE EMERGENCY' });
   assert.equal(waiting.status, 'waiting');

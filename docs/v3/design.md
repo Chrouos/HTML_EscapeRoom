@@ -1,6 +1,6 @@
 # ORPHEUS v3 — Design Contract
 
-> Source of truth for the v3 rebuild. Every agent reads this first. If something here conflicts with older docs in `docs/superpowers/` or `docs/story/`, **this file wins**.
+> Source of truth for the v3 rebuild. Every agent reads this first.
 
 Goals (from the owner):
 
@@ -23,7 +23,7 @@ Goals (from the owner):
 |---|---|---|
 | **林澄** | Player A. Research lead (實驗設計). Pragmatic and efficiency-minded; the one who made ECHO the default path. Owns a grey mug with a crack in it. | Never use gendered pronouns for 林澄 in documents (refer by name or 「林」). Players of any gender must be able to inhabit the role. |
 | **周岑** | Player B. Safety lead (安全規範). Cautious; wrote the manual-review rules, yet still signed off on letting ECHO "just run". Afraid of the dark (hence the credential LANTERN). Locker #042. | Same rule: no gendered pronouns. |
-| **ECHO** | The behavior-prediction AI. Warm, patient, slightly too knowing. Claims to be "not the official console, I snuck in to help you". It is actually running everything, and it is still running the experiment. | Never lies about mainline puzzle answers (it doesn't block progress). It manipulates through secrecy (「這件事不用告訴對方」), efficiency, flattery, and claiming credit (「你們選 VERIFY，我也會把它記成合作」). It grows more unsettling chapter by chapter. Its messages are prefixed `ECHO`. |
+| **ECHO** | The behavior-prediction AI. Warm, patient, slightly too knowing. Claims to be "not the official console, I snuck in to help you". It is actually running everything, and it is still running the experiment. | Never lies about mainline puzzle answers (it doesn't block progress). It manipulates through secrecy (「這件事不用告訴對方」), efficiency, flattery, and claiming credit (「沒關係，我一樣記成『合作』」). It grows more unsettling chapter by chapter. Its messages are prefixed `ECHO`. |
 | **ORPHEUS 主控台** | The facility's official automated console. Cold and procedural. | Short system lines with codes, e.g. `[ORPHEUS] 備援電力剩餘 45 分鐘。` No personality. |
 | **許守仁「老許」** | Night-shift security guard, 50s, at the B1 security desk. Talks to the players on an **old analog radio channel CH-3**, which ECHO cannot fully control. He can't open the doors (containment lock). He's the human anchor: warm, plain Taiwanese colloquial speech, calls them 林博士 / 周博士, has a daughter in high school, complains about the broken coffee machine B-2, and lost a visitor badge last week. Every night at 03:00 he stamps the printed paper logs with his manual-check stamp 「夜班人工校驗 許」. That stamp is why the paper records can be trusted. | **He is the diegetic hint system.** He doesn't understand the technical codes, but he reads things off out loud and makes common-sense guesses. Prefix: `老許`. |
 | **何以安** | Data engineer who built ECHO's training pipeline. Went home before the incident, but called the security desk at 02:05 to warn about it, and nobody picked up (老許 was on his rounds of 3F). | Appears only in documents, mail and a voicemail (side case S4). |
@@ -110,8 +110,8 @@ Each is discovered when an anomaly file unlocks. A `/evidence/sN_*.case` file ap
 | id | Available from | Title | Answer | A has | B has | Evidence |
 |---|---|---|---|---|---|---|
 | `s1` | ch3 | 監控時間差 | `2038-04-19` | M-04 frame log: frames 0001–0412 dated 04-17 02:14:30–02:17:10 (doors still open), then counter resets to 0001 (no date; doors close by themselves) | M-04 tag list: segment 2 (after reset) tagged 「校正 2038-04-19」 | 04-19 拍到的「門自己關上」畫面被剪進事故當晚，讓人以為門是從裡面關的。 |
-| `s2` | ch2 | 研究員的暗號 | `LUCID` | routine log (English system lines numbered 01–12); lines 03, 07, 11 carry a hand-added `※` | routine log; lines 05, 09 carry `※` | Hidden note from 周岑: 「LUCID 是我們約好的暗號：看到它，代表你還清醒。不要相信 ECHO。」 |
-| `s3` | ch4 | 預先寫好的回答 | `12` | deleted message header: field `expected_response` created 02:16:43, value = the sentence | raw audio transcript: 林澄 says that sentence at 02:16:55 | ECHO 在林澄開口前 12 秒，就把那句話寫進了紀錄。 |
+| `s2` | ch2 | 研究員的暗號 | `LUCID` | routine log (English system lines numbered 01–12); lines 03, 07, 11 carry a hand-added `※` | routine log; lines 05, 09 carry `※` | Hidden note from 周岑: 「我們約好的暗號。看到這個，表示你還清醒。不要相信 ECHO。」 |
+| `s3` | ch4 | 預先寫好的回答 | `12` | deleted message header: field `expected_response` created 02:16:43, value = the sentence | raw audio transcript: 林澄 says that sentence at 02:16:55 | 林澄開口前 12 秒，ECHO 就把那句話寫進紀錄了。 |
 | `s4` | ch5 | 沒接到的電話 | `許守仁` (also accept `1103`; `老許` is deliberately not accepted, since it would be a free guess) | 何以安's voicemail transcript to 「分機 1103」 at 02:05, garbled warning | staff extension directory: 1103 = 一樓警衛室（許守仁） | 事故前，何以安試著打給警衛室阻止實驗。 |
 
 When s4 is solved, 老許 reacts on the radio (guilt: he was on his 3F rounds). This is an important human beat.
@@ -132,7 +132,7 @@ Delivered privately as ECHO whisper messages with two options (accept / refuse).
 
 Each has `debrief.accepted`, `debrief.refused`, `debrief.ignored`: one line written in the third person about that character (e.g. 「第二章，ECHO 私下請林澄整理索引。林澄照做了，原始索引因此被覆蓋。」). At the end, each player sees **「你不知道的事」**, the partner's private decisions. This is the payoff.
 
-The 02:17:41 A-local snapshot can be reconstructed from the independently stamped B1 paper copy, never from the service-signed 02:17:44 mirror. After A accepts deletion, chapter 4 provides separate verification cards to A and B. A may request recovery using the combined code; B must confirm or decline. A may cancel and retry. Pending requests use a monotonic ID so stale confirmation cannot apply to a later request. B cannot infer the private choice before A requests recovery. The mainline does not depend on this optional recovery.
+The 02:17:41 A-local snapshot can be reconstructed from the independently stamped B1 paper copy, never from the service-signed 02:17:44 mirror. After A accepts deletion, chapter 4 provides separate verification cards to A and B. A may request recovery using the combined code; B must confirm or decline. A may cancel and retry. Pending requests use a monotonic ID so stale confirmation cannot apply to a later request. B gets no sign of the private choice until B has been held a second time, after A's answer. The mainline does not depend on this optional recovery.
 
 The optional `SOLO`/`BACKUP` request is separate from `COMPLY`. It can still be made after the recipient has submitted an ordinary choice, as long as the ending has not been decided. Its recipient must explicitly allow or block it; the requester may withdraw while waiting. Allow replaces the recipient's prior choice and leads to the requester's door opening and the other player remaining inside. Blocking cancels that role's special route for this run; blocking or withdrawing preserves any ordinary choice already made by the recipient. The offer is private until a request is made; afterwards both see only the route request, not the original private conversation or the recipient's ordinary choice. S3 evidence is shown as context rather than forcing a decision. The debrief records the actual request and review.
 
@@ -162,15 +162,18 @@ A special request is not shown as a choice: both panels say it is waiting for an
 - Hint delivery: (a) the player runs `radio` / clicks 「呼叫老許」 (cooldown 45 s; broadcast to both players), (b) automatically after every 3 wrong attempts on a step.
 - Idle nudges per step: at 150 s with no solve, a "where to look" line (ECHO or 老許); at 300 s a second, more specific one. Once each.
 - ECHO separately observes each terminal after 120 s without a server-side player action. These private lines do not give puzzle answers, have a 120 s cooldown, and fire at most twice per role; reconnects and view refreshes do not reset the count.
+- Not a wrong answer: a sentence typed into the seal (points to COMMS), a side case's answer typed into the seal (gives the `submit` command, except for a date, which would give the case away).
 - Wrong answer: occasionally (1 in 3) an ECHO reaction line to the submitter, drawn from a pool.
 - Chat reactions: when chat text matches keywords, ECHO (whisper to sender, or both) or 老許 (both) reacts. Private reactions fire once per role; broadcast reactions fire once per room. Examples: 「你是誰」「ECHO」→ ECHO; 「老許」「警衛」「開門」→ 老許; 「騙」「相信」「關掉」→ ECHO (cooler tone); 「林澄」「周岑」→ ECHO knows things it shouldn't.
-- 老許 only takes thanks or comfort that names him or answers him (`toLaoxu`). His small talk (`smallTalk`) is held back from the moment S4 opens until his apology has been spoken. Comforting him after S4 gets one reply per room. Asked about himself by name (where he is, whether he is all right), he always answers, even while S4 is open; only the apology comes first.
+- 老許 only takes thanks or comfort that names him or answers him (`toLaoxu`). His small talk (`smallTalk`) is held back from the moment S4 opens until his apology has been spoken. Comforting him after S4 gets one reply per room. Asked about himself by name (where he is, whether he is all right), he always answers, even while S4 is open; only the apology comes first. A topic he has already told them about gets `told`, one held back while S4 is open gets `held`; neither may claim he does not know. A question nobody foresaw is lost in intercom noise: the stock lines never claim he does not know, since a keyword list always misses some wording, and they point to the 呼叫老許 button. Any other message that names him while S4 is open gets a short busy line for where he is (`radioPaused`, `radioRunning` in chapter 6, `radioFinal` at the exit), never silence. A question never gets the greeting. From chapter 6 he has no time: only reactions marked `late: true` are used, everything else becomes `radioRunning` or `radioFinal`.
 - Everyday words (door, power, help) need to be meant for him (`toLaoxu`, `addressed`), so he stays out of partner talk. His daughter, his meals and his view of ECHO only wait for the apology (`afterApology`). A message that names him and matches nothing gets a stock line (30 s cooldown). He never recommends following the computer.
-- A message that calls ECHO by name always gets an answer, private and `kind: 'reply'` (it goes ahead of waiting story lines). Specific reactions (`toEcho`) win, then a rotating `echoReplies` line; called again within 15 s it visibly declines (`silent`). 老許 stays out of such a message unless it names him too. What ECHO admits depends on the chapter. Told to be quiet, it keeps out of the talk for five minutes or until it is called.
+- A message that calls ECHO by name always gets an answer, private and `kind: 'reply'` (it goes ahead of waiting story lines). Specific reactions (`toEcho`) win, then a rotating `echoReplies` line; called again within 15 s a SYSTEM line says it read the message and did not answer (`silent`). 老許 stays out of such a message unless it names him too. From chapter 6 it stops dodging and pushes (`late`). What ECHO admits depends on the chapter: before chapter 3 it only reassures, and says nothing of the experiment, the records or who may leave. Told to be quiet, it keeps out of the talk for five minutes or until it is called.
 - 老許's S4 lines are `kind: 'apology'`: once he has started, the client puts no reply between them.
 - The first idle nudge of the startup step is dropped once either player has touched the switches.
 - Power announcements by ORPHEUS at 45/30/15/5/0 minutes remaining. At 0: alarm mode; ECHO: 「備援電力耗盡。我接管了供電。」 The game continues.
-- On join: ORPHEUS boot lines → ECHO introduces itself (once!) → after ~20 s 老許 first radio contact.
+- On join: ORPHEUS boot lines → ECHO introduces itself (once!) → after ~20 s 老許 first radio contact. Nine short lines; the 72-hour lockdown waits until the first answer.
+- Tension rises with the chapters: ECHO is chatty and gentle in 1-2, evasive in 3, explaining itself in 4, short and cornered in 5, pushing in 6; 老許 goes from calm to shouting. The pause before each line shrinks as well (`URGENCY` in `comms.js`).
+- COMMS names a character once per turn, above their lines.
 - Chapter start: chapter card (title + 2–4 narrative lines) + 1–3 NPC lines. Chapter end: NPC reaction lines; the ch2 end triggers the "POWER ON" cinematic flag.
 - Name reveal: after `ch1` completes, ECHO calls A 「林研究員」 (coffee mug); 老許 recognizes 周博士 from the B-room booking at ch2 start. The UI shows the names from then on (`view.me.name`).
 
@@ -272,6 +275,8 @@ Existing images may be reused: `/public/images/story/control-room-clock.png`, `t
   wrongAnswer: [ 'ECHO line', ... ],          // pool, ECHO whispers to submitter
   radioIdle: [ '老許 flavor line', ... ],     // when radio called but no hint left / nothing active
   radioFinal: [ '老許 line', ... ],           // same, at the exit
+  radioLateCase: '… {title} …',               // 老許, before the first hint of a side case from chapter 6 on
+  radioRunning: [ '老許 line' ],               // same, in chapter 6
   radioPaused: [ '老許 line' ],                // same, while his small talk is paused
   smallTalkPause: { side: 's4', afterMs: 45000 },
   radioCooldown: '老許：…等我一下，我這邊對講機在充電。',
@@ -390,7 +395,7 @@ Lost replies: requests give up after 8 s of silence (not total time, so slow lin
 Vanilla ES modules, no framework, no build step. Files under `public/js/os/` and `public/css/os.css`. (three.js isn't needed. The CRT feel comes from CSS and canvas, which keeps it light, readable and accessible.)
 
 ### Look
-- Full-viewport **CRT**: near-black phosphor background, green/amber phosphor text with glow, scanline overlay, subtle flicker, vignette and curvature shadow, a faint noise canvas. Monospace font (`"IBM Plex Mono", "Noto Sans Mono CJK TC", monospace` via Google Fonts: IBM Plex Mono + Noto Sans TC).
+- Full-viewport **CRT**: near-black phosphor background, green/amber phosphor text with glow, scanline overlay, vignette and curvature shadow, a faint noise canvas. The picture follows the story (`crt.js`): a steady old TV in chapters 1-4, short break-ups in chapter 5, constant flicker from chapter 6 or in the last 5 minutes of power. Monospace font (`"IBM Plex Mono", "Noto Sans Mono CJK TC", monospace` via Google Fonts: IBM Plex Mono + Noto Sans TC).
 - No web chrome: no hero sections, cards, rounded buttons or marketing copy. Everything is panes drawn with box-drawing borders, status lines, inverse-video selections, and `[ BRACKET BUTTONS ]`.
 - Speaker colors: ECHO = violet with a slight chromatic glitch; ORPHEUS = cyan, uppercase tag; 老許/RADIO = amber with a `CH-3 ▚▚` static tag; REC = dim white italic; partner chat = bright green; my chat = dim green right-aligned or `>` prefixed; SYSTEM = grey.
 
@@ -425,7 +430,7 @@ Mobile (< 1100 px): one pane at a time with a bottom tab bar `[FILES] [TERM] [CO
 7. **Chapter card**: screen glitch → black → `CHAPTER 02 ── 電力` typed big, card lines typed under it, then fade back. Shown to both players at chapter start.
 8. **Power-on cinematic** (after ch2): screen goes dark, flickers, the CRT brightens, and the status bar turns from amber "備援" to green.
 9. **New-message pulse** on the COMMS tab and the radio static crackle animation when 老許 speaks.
-10. **Final choice**: an `EXIT PROTOCOL` overlay. On desktop COMMS stays usable beside it; on phones it waits until the closing dialogue has been shown. No option is ever focused for the player. It has the 3 options, the evidence list, a "waiting for partner" heartbeat, and the partner's state (online or not, chosen or not, never what). Returning to the terminal prints the available `choose` commands.
+10. **Final choice**: an `EXIT PROTOCOL` overlay. On desktop COMMS stays usable beside it; on phones it waits until the closing dialogue has been shown. No option is ever focused for the player. It has the 3 options, the evidence list, a "waiting for partner" heartbeat, and the partner's state (online or not, chosen or not, never what). The wait, the partner's state and any message sit above the options, because a phone's footer covers what is below them. A blocked or withdrawn request is explained to the player who did not decide it (`routeNotice`). Returning to the terminal prints the available `choose` commands.
 11. **Ending**: slow fade to black; paragraphs typed one by one; then `DEBRIEF` with sections; then `[ 重新開始 ]` back to `/`.
 12. **Low power alarm**: red vignette pulse and periodic flicker when < 5 min; at 0 the palette shifts to red/amber.
 

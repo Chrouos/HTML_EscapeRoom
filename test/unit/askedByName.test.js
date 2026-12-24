@@ -20,16 +20,18 @@ function ask(game, role, text, wait = 6000) {
   const before = game.state.events.length;
   game.act(role, { type: 'chat', text });
   game.advance(wait);
-  const fresh = game.state.events.slice(before).filter((event) => event.kind === 'reply' || event.kind === 'npc');
+  const fresh = game.state.events.slice(before).filter((event) => event.kind === 'reply' || event.kind === 'npc'
+    || event.text === echoReplies.silent);
   const source = (speaker) => {
+    if (speaker === 'ECHO' && fresh.some((event) => event.text === echoReplies.silent)) return 'silent';
     const lines = fresh.filter((event) => event.speaker === speaker).map((event) => event.text);
     if (lines.length === 0) return null;
     const reaction = chatReactions.find((entry) => entry.speaker === speaker && (entry.lines.includes(lines[0]) || entry.again?.includes(lines[0])));
     if (reaction) return reaction.id;
     const stock = speaker === 'ECHO' ? echoReplies : laoxuReplies;
-    if ([...stock.questions, ...stock.others].includes(lines[0])) return FALLBACK;
+    if ([...stock.questions, ...stock.others, ...(stock.late || [])].includes(lines[0])) return FALLBACK;
     if (stock.about?.some((entry) => entry.lines.includes(lines[0]))) return 'about';
-    return lines[0] === stock.silent ? 'silent' : `? ${lines[0]}`;
+    return `? ${lines[0]}`;
   };
   return { echo: source('ECHO'), radio: source('RADIO'), fresh };
 }
@@ -82,8 +84,9 @@ const QUESTIONS = [
   [5, 'ECHO 你是不是在生我們的氣', FALLBACK, null],
   [7, 'ECHO，你想不想跟我們一起出去看看外面', 'both-leave', null],
   [4, 'ECHO，你到底站在哪一邊', FALLBACK, null],
-  [3, '老許，你平常都幾點下班', 'time', 'laoxu-stay'],
-  [3, '老許，外面有下雨嗎', null, 'laoxu'],
+  [3, '老許，你平常都幾點下班', null, 'laoxu-stay'],
+  [3, '老許，外面有下雨嗎', null, FALLBACK],
+  [3, '老許你有鑰匙嗎', null, 'door'],
   // what 老許 has said about himself
   [3, '老許，香菇泡麵有留給我們嗎', null, 'laoxu-noodles'],
   [3, '老許，你等一下不要走喔', null, 'about'],
@@ -94,7 +97,7 @@ const QUESTIONS = [
   [3, '老許，你可以幫我們報警嗎', null, 'laoxu-outside'],
   [3, '老許，訪客證找到了沒', null, 'laoxu-badge'],
   [3, '老許，那個灰杯子還在嗎', 'mug', 'laoxu-mug'],
-  [3, '老許，你每天都幾點蓋章', 'time', 'laoxu-stamp'],
+  [3, '老許，你每天都幾點蓋章', null, 'laoxu-stamp'],
   [3, '老許，燈報修了嗎', null, 'laoxu-repair'],
   [3, '老許，三杯雞好吃嗎', null, 'laoxu-menu'],
   [3, '老許，你女兒考試準備得怎樣', null, 'daughter'],

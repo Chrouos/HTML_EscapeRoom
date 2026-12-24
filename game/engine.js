@@ -19,12 +19,12 @@ const GROUP_GAP_MS = 800;
 const MAX_ANSWER_LENGTH = 120;
 const MAX_CHAT_LENGTH = 300;
 const SPEAKER_ALIASES = { 老許: 'RADIO' };
-const NEEDS_YEAR = '日期要寫完整的年月日，格式是 YYYY-MM-DD。這次不算答錯。';
+const NEEDS_YEAR = '日期要寫年月日，格式 YYYY-MM-DD。這次不算答錯。';
 const STARTUP_SWITCHES = ['AUX', 'CORE', 'EMERGENCY'];
 const LAOXU_NAMES = /老許|許先生|許大哥|許伯|許守仁|警衛先生|警衛大哥|保全大哥/;
 // Talking about him rather than to him: 「老許說白色第一個」「去問老許」.
 const ABOUT_LAOXU = /(?:跟|問|叫|聽|找|是)老許|老許(?:他|剛剛|剛才|剛|也|有)*(?:說|講|的)/;
-const ASKING = /[?？嗎呢]|怎|什麼|誰|哪|覺得|幾|是不是|會不會|想不想|有沒有|要不要|好不好|可不可以/;
+const ASKING = /[?？嗎呢]|怎|什麼|誰|哪|覺得|幾|多久|多少|是不是|會不會|想不想|有沒有|要不要|好不好|可不可以/;
 const PUNCTUATION = /[\s，,。.!！~～…、?？]/g;
 // Talking to ECHO by name, rather than about it: 「ECHO，你在嗎」, 「謝謝你，ECHO」,
 // but not 「ECHO 叫我標記你」 or 「ECHO：「照做就好」」.
@@ -35,6 +35,7 @@ const TO_ECHO = new RegExp([
     + '|別[吵說講再鬧]|請[問說閉安回]|哈囉|嗨|早安|晚安'
     // A space where others type a comma: 「ECHO 答案是什麼」.
     + '|我|為什麼|為何|誰|怎麼|到底|不要|幫|回答|告訴|再見|掰掰|日期|答案|何以安|以安|能不能|可不可以|是不是|有沒有'
+    + '|門為|這裡是|這是哪|發生|今天幾|今天星期|今天禮拜|選哪|如果|follow|verify|comply|resist|truth'
     + '|什麼(?!時候)|現在(?!又|在|正)|可以(?!相信|信))',
   '[,，。!！…]\\s*echo\\s*(?:[。.!！?？~～…]*$|[,，]\\s*你)',
   '(?:在嗎|謝謝你?|閉嘴|安靜|對不起|晚安)\\s*echo[\\s。.!！?？~～…]*$'
@@ -47,8 +48,13 @@ const JUST_SOLVED_MS = 60000;
 // observation rather than another hint timer.  The counters live in the room
 // state so reconnects cannot reset the limit or make the private line repeat.
 const ECHO_OBSERVATION_LINES = [
-  '你那邊好一陣子沒動靜了……我沒有要催你。',
-  '還在嗎？沒關係，慢慢想。等多久我都會記著。'
+  '你那邊好一陣子沒動靜了。我沒有要催你。',
+  '還在嗎？慢慢想，沒關係。你想了多久，我都有記。'
+];
+// From chapter 6 on it has stopped being patient.
+const ECHO_OBSERVATION_LATE = [
+  '你那邊好一陣子沒動靜了。……不用想了，交給我就好。',
+  '還在嗎？你停了多久，我都有記。先把出口交給我。'
 ];
 
 function result(status, message = '') {
@@ -308,23 +314,19 @@ function createEngine(content, { now = Date.now } = {}) {
       if (audit.status === 'auto') {
         out.event({
           speaker: 'SYSTEM', kind: 'audit', audience: 'both', ref: step.id,
-          text: '系統以 ECHO 的摘要記錄了校驗日期；人工來源尚未補核。A 可查看 /private/checksum_paper.txt，B 可查看 /private/current_version_diff.txt。'
+          text: '校驗日期是照 ECHO 講的填的，還沒有兩端都核對過。要補核：A 開 /private/checksum_paper.txt，B 開 /private/current_version_diff.txt。'
         });
       }
     }
     delete state.joint[step.id];
     out.event({ speaker: 'SYSTEM', kind: 'unlock', text: `已解開：${step.title}`, ref: step.id });
-    if (step.id === 'ch5.fragments' && state.solved['ch4.authorization']?.value === 'FOLLOW') {
-      out.event({
-        speaker: 'ECHO',
-        text: '我已經把校驗簿和版本差異對過了。校驗日期是 2038-04-18，直接填就好。',
-        audience: 'both', kind: 'npc', ref: step.id
-      });
-    }
     const conditionalSolve = (step.onSolveWhen || []).find((variant) =>
       variant.when && evaluate(variant.when, { state, role: by }));
     out.lines(conditionalSolve?.lines || step.onSolve, { speaker: 'ECHO' });
     if (step.onSolveByChoice) out.lines(step.onSolveByChoice[value], { speaker: 'ECHO' });
+    if (step.id === 'ch5.fragments' && state.solved['ch4.authorization']?.value === 'FOLLOW') {
+      out.lines([{ text: '校驗簿跟版本差異，我都對過了。校驗日期是 2038-04-18，直接填就好。', delay: 2500 }], { speaker: 'ECHO', ref: step.id });
+    }
     advance(state, out, step);
   }
 
@@ -367,7 +369,7 @@ function createEngine(content, { now = Date.now } = {}) {
     for (const heldRole of ROLES) {
       const trap = state.traps?.[heldRole];
       if (trap?.recoverWith !== side.id && !(trap?.requiresMirrorEvidence && side.id === 's3')) continue;
-      releaseHold(state, out, heldRole, 'S3 證明 ECHO 曾預先寫入回答。人工覆核接管，授權暫停解除。');
+      releaseHold(state, out, heldRole, 'S3 證明 ECHO 會先把回答寫好。人工覆核接管，授權暫停已解除。');
     }
   }
 
@@ -446,7 +448,7 @@ function createEngine(content, { now = Date.now } = {}) {
     if (!['playing', 'final'].includes(model.phaseOf(state))) return;
     pushEvent(state, {
       speaker: 'SYSTEM', kind: 'presence', audience: otherRole(role),
-      text: online ? '另一端重新連線。' : '另一端斷線了。進度會保留，等對方回到同一個網址就能繼續。'
+      text: online ? '另一端重新連線。' : '另一端斷線了。進度還在，對方打開同一個網址就能繼續。'
     }, now());
   }
 
@@ -483,7 +485,7 @@ function createEngine(content, { now = Date.now } = {}) {
       record.lastObservedAt = out.now;
       out.event({
         speaker: 'ECHO',
-        text: ECHO_OBSERVATION_LINES[record.count - 1],
+        text: (state.chapter >= 6 ? ECHO_OBSERVATION_LATE : ECHO_OBSERVATION_LINES)[record.count - 1],
         only: role,
         audience: role,
         kind: 'observation',
@@ -624,89 +626,89 @@ function createEngine(content, { now = Date.now } = {}) {
     board.pending = { A: null, B: null };
     board.batch = { A: false, B: false };
     board.reset = { A: false, B: false };
-    boardOutcome(board, false, 'EMERGENCY 順序錯誤，配電盤斷開了。兩端都輸入 reset 後才能重來。');
+    boardOutcome(board, false, 'EMERGENCY 順序錯誤，配電盤斷開了。兩端都輸入 reset 才能重來。');
     out.event({
       speaker: 'SYSTEM',
       kind: 'switch-fault',
       audience: 'both',
       ref: 'ch1.startup',
-      text: 'EMERGENCY 提前啟動。配電盤已斷開；兩端都要輸入 reset 才能重新開始。'
+      text: 'EMERGENCY 太早啟動，配電盤斷開。兩端都要輸入 reset。'
     });
-    return result('fault', 'EMERGENCY 順序錯誤。兩端都輸入 reset 後，才能重新操作配電盤。');
+    return result('fault', 'EMERGENCY 順序錯誤，配電盤斷開了。兩端都輸入 reset 才能重來。');
   }
 
   function submitStartupBatch(state, role, step, value, out) {
     const board = startupSwitchboard(state);
-    if (board.fault) return result('blocked', '配電盤仍在故障狀態。兩端都要先輸入 reset。');
-    if (board.reset.A || board.reset.B) return result('blocked', '配電盤正在重置中。請等待另一端確認 reset。');
+    if (board.fault) return result('blocked', '配電盤還斷著。兩端都要先輸入 reset。');
+    if (board.reset.A || board.reset.B) return result('blocked', '配電盤重置中，等待兩端都輸入 reset。');
     const tokens = startupTokens(value);
     if (tokens.length !== STARTUP_SWITCHES.length || tokens.some((token, index) => token !== STARTUP_SWITCHES[index])) {
       if (tokens.length === STARTUP_SWITCHES.length) {
         const wrong = wrongAnswer(state, role, out, step);
-        return { ...wrong, message: '順序不符。請在配電盤上逐個操作開關，兩端都按同一個才算數。' };
+        return { ...wrong, message: '順序不對。請在配電盤上一個一個按開關，兩端按同一個才算數。' };
       }
-      return result('invalid', '請在配電盤上逐個操作開關，或輸入 switch 加開關名稱。');
+      return result('invalid', '請在配電盤上一個一個按開關，或輸入 switch 加開關名稱。');
     }
     if (board.slot !== 0 || board.pending.A || board.pending.B) {
-      return result('blocked', '配電盤已經開始逐個操作了。請繼續按下一個開關；要重來，兩端都輸入 reset。');
+      return result('blocked', '已經開始一個一個按了，請接著按下一個。要重來，兩端都輸入 reset。');
     }
-    if (board.batch[role]) return result('waiting', '完整順序已送出，等待另一端覆核。');
+    if (board.batch[role]) return result('waiting', '完整順序已送出，等對方也送出一樣的。');
     board.batch[role] = true;
     const joint = state.joint[step.id] || (state.joint[step.id] = { A: null, B: null });
     joint[role] = STARTUP_SWITCHES.join(' ');
     const partner = otherRole(role);
     if (!board.batch[partner]) {
       out.lines(npc.jointWaiting, { speaker: 'SYSTEM', only: partner, immediate: true });
-      return result('waiting', '完整順序已送出，等待另一端覆核。');
+      return result('waiting', '完整順序已送出，等對方也送出一樣的。');
     }
     joint[partner] = STARTUP_SWITCHES.join(' ');
     board.batch = { A: false, B: false };
     solveStep(state, out, step, 'both', STARTUP_SWITCHES.join(' '));
-    return result('correct', '雙端確認，配電盤啟動。');
+    return result('correct', '兩端確認，配電盤啟動。');
   }
 
   function submitSwitch(state, role, action, out) {
     requireStarted(state);
     const step = model.currentStep(state);
-    if (!step || step.switchboard !== true) return result('stale', '目前不是配電盤啟動階段。');
-    if (action.stepId && action.stepId !== step.id) return result('stale', '配電盤進度已更新，請重新查看封條。');
+    if (!step || step.switchboard !== true) return result('stale', '現在用不到配電盤。');
+    if (action.stepId && action.stepId !== step.id) return result('stale', '配電盤的進度變了，請重新打開封條。');
     const board = startupSwitchboard(state);
-    if (board.fault) return result('blocked', '配電盤仍在故障狀態。兩端都要先輸入 reset。');
-    if (board.reset.A || board.reset.B) return result('blocked', '配電盤正在重置中。請等待另一端確認 reset。');
+    if (board.fault) return result('blocked', '配電盤還斷著。兩端都要先輸入 reset。');
+    if (board.reset.A || board.reset.B) return result('blocked', '配電盤重置中，等待兩端都輸入 reset。');
     if (board.batch.A || board.batch.B) {
-      return result('blocked', `${board.batch[role] ? '你' : '另一端'}已送出完整順序。請兩端都使用完整順序，或兩端輸入 reset 取消後再逐個操作。`);
+      return result('blocked', `${board.batch[role] ? '你' : '另一端'}已送出完整順序。兩端都送完整順序，或都輸入 reset，再一個一個按。`);
     }
     const token = normalizeAnswer(action.value);
-    if (!STARTUP_SWITCHES.includes(token)) return result('invalid', '只能操作 AUX、CORE 或 EMERGENCY。');
+    if (!STARTUP_SWITCHES.includes(token)) return result('invalid', '開關只有 AUX、CORE、EMERGENCY。');
     if (board.slot >= STARTUP_SWITCHES.length) return result('stale', '配電盤已啟動。');
     if (board.pending[role] != null) {
-      if (board.pending[role] === token) return result('waiting', '這端已送出，等待另一端覆核。');
-      return result('invalid', '這一格已送出；請等待另一端，或等兩端重新協調。');
+      if (board.pending[role] === token) return result('waiting', '你已經送出了，等對方也按同一個開關。');
+      return result('invalid', '這一格已送出，不能改。等待另一端；兩端不一樣就會重來。');
     }
     board.pending[role] = token;
     const partner = otherRole(role);
     if (board.pending[partner] == null) {
       out.lines(npc.jointWaiting, { speaker: 'SYSTEM', only: partner, immediate: true });
-      return result('waiting', `已送出 ${token}，等待另一端覆核。`);
+      return result('waiting', `已送出 ${token}，等對方也按同一個開關。`);
     }
     if (board.pending[partner] !== token) {
       board.pending = { A: null, B: null };
-      boardOutcome(board, false, '兩端按的開關不一樣，這一格已重置。');
+      boardOutcome(board, false, '兩端按的開關不一樣，這一格重來。');
       out.lines(npc.jointMismatch, { speaker: 'ECHO', immediate: true });
-      return result('mismatch', '兩端選擇不一致，這一格已重置。');
+      return result('mismatch', '兩端按的開關不一樣，這一格重來。');
     }
     board.pending = { A: null, B: null };
     if (token === 'EMERGENCY' && board.slot !== 2) return startupFault(state, role, out);
     if (token !== STARTUP_SWITCHES[board.slot]) {
-      boardOutcome(board, false, `${token} 不是這一格的開關；這一格已重置。`);
+      boardOutcome(board, false, `${token} 不是這一格的開關，這一格重來。`);
       out.event({
         speaker: 'SYSTEM',
         kind: 'switch-error',
         audience: 'both',
         ref: `ch1.startup.${token.toLowerCase()}`,
-        text: `${token} 開關順序錯誤。這一格已重置，請重新核對手冊。`
+        text: `${token} 的順序不對，這一格重來。請再看一次手冊。`
       });
-      return result('wrong', `${token} 不是這一格的開關；這一格已重置。`);
+      return result('wrong', `${token} 不是這一格的開關，這一格重來。`);
     }
     board.slot += 1;
     boardOutcome(board, true, `${token} 已由兩端確認（${board.slot}/3）。`);
@@ -717,9 +719,9 @@ function createEngine(content, { now = Date.now } = {}) {
       ref: `ch1.startup.${token.toLowerCase()}`,
       text: `${token} 開關已由兩端確認（${board.slot}/3）。`
     });
-    if (board.slot < STARTUP_SWITCHES.length) return result('waiting', `${token} 已確認。請操作下一個開關。`);
+    if (board.slot < STARTUP_SWITCHES.length) return result('waiting', `${token} 已確認，接著按下一個開關。`);
     solveStep(state, out, step, 'both', STARTUP_SWITCHES.join(' '));
-    return result('correct', '雙端確認，配電盤啟動。');
+    return result('correct', '兩端確認，配電盤啟動。');
   }
 
   function resetSwitchboard(state, role, action, out) {
@@ -729,9 +731,9 @@ function createEngine(content, { now = Date.now } = {}) {
     const board = startupSwitchboard(state);
     const wasFault = Boolean(board.fault);
     const hasPending = board.fault || board.slot > 0 || board.batch.A || board.batch.B || board.pending.A || board.pending.B;
-    if (!hasPending) return result('stale', '配電盤目前沒有故障或待取消的操作。');
+    if (!hasPending) return result('stale', '配電盤沒有故障，也沒有要取消的操作。');
     if (board.reset[role]) return result('waiting', board.reset[otherRole(role)]
-      ? '另一端正在完成 reset。' : '已送出 reset，等待另一端確認。');
+      ? '另一端也送出 reset 了。' : '已送出 reset，等待另一端確認。');
     board.reset[role] = true;
     const partner = otherRole(role);
     if (!board.reset[partner]) {
@@ -740,11 +742,11 @@ function createEngine(content, { now = Date.now } = {}) {
         kind: 'switch-reset-request',
         audience: partner,
         ref: 'ch1.startup',
-        text: '另一端要求重置配電盤。請輸入 reset 確認。'
+        text: '另一端要重置配電盤。同意就輸入 reset。'
       });
       return result('waiting', wasFault
-      ? '已送出 reset，等待另一端也重置配電盤。'
-      : '已送出取消，等待另一端也輸入 reset。');
+      ? '已送出 reset，等待另一端也輸入 reset。'
+      : '已送出 reset，等待另一端也輸入，才會取消。');
     }
     board.slot = 0;
     board.pending = { A: null, B: null };
@@ -759,8 +761,8 @@ function createEngine(content, { now = Date.now } = {}) {
       audience: 'both',
       ref: 'ch1.startup',
       text: wasFault
-        ? '兩端 reset 已確認。配電盤恢復，可從 AUX 重新開始。'
-        : '兩端取消已確認。配電盤清除暫存操作，可從 AUX 重新開始。'
+        ? '配電盤恢復了，從 AUX 重新開始。'
+        : '剛才按的都取消了，從 AUX 重新開始。'
     });
     return result('reset', '配電盤已重置，請從 AUX 開始。');
   }
@@ -774,22 +776,30 @@ function createEngine(content, { now = Date.now } = {}) {
     const credential = state.solved['ch4.credential'];
     if (step.id === 'ch4.authorization' && credential?.value
       && matchesAnswer(text, [credential.value])) {
-      return result('stale', '控制室憑證已確認。現在請兩端選擇 FOLLOW 或 VERIFY。');
+      return result('stale', '控制室憑證已確認。接下來兩端一起選 FOLLOW 或 VERIFY。');
     }
 
     const solvedAlready = solvedByPartner(state, role, step, text, out.now);
     if (solvedAlready) return result('stale', `「${solvedAlready.title}」對方已經解開了，這次不算答錯。`);
+    const notAnAnswer = misplacedAnswer(state, role, step, text);
+    if (notAnAnswer) return result('invalid', notAnAnswer);
 
     if (step.id === 'ch5.proof' && requiresSourceAudit(state)) {
       const audit = state.authorizationAudit;
       const sources = sourceAuditState(state);
       audit.sources = sources;
       if (audit.mode === 'VERIFY' && !(sources.A && sources.B)) {
-        out.event({
-          speaker: 'SYSTEM', kind: 'system', audience: 'both', ref: step.id,
-          text: 'VERIFY 要求兩端先查看紙本校驗簿與版本差異，再提交校驗日期。'
-        });
-        return result('blocked', 'VERIFY 要求兩端先開啟各自的來源檔案，再提交校驗日期。');
+        if (!audit.verifyNotified) {
+          audit.verifyNotified = true;
+          out.event({
+            speaker: 'SYSTEM', kind: 'system', audience: 'both', ref: step.id,
+            text: '授權模式是 VERIFY：A 要先看 /private/checksum_paper.txt，B 要先看 /private/current_version_diff.txt，才能送出校驗日期。'
+          });
+        }
+        const paths = { A: '/private/checksum_paper.txt', B: '/private/current_version_diff.txt' };
+        return result('blocked', sources[role]
+          ? `你的看過了，對方還沒看 ${paths[otherRole(role)]}。請對方打開，你再送一次。這次不算答錯。`
+          : `你還沒看 ${paths[role]}。打開看過，再送一次。這次不算答錯。`);
       }
     }
 
@@ -807,21 +817,21 @@ function createEngine(content, { now = Date.now } = {}) {
           trap.evidenceNotified = true;
           out.event({
             speaker: 'SYSTEM', kind: 'system', audience: partner, ref: step.id,
-            text: '另一端的授權需要來源核對。請完成 S3，或由 A 端提出紙本核對（輸入 mirror 查看）。'
+            text: '另一端的授權還卡在來源核對。請一起查完支線 S3（按下方的「證據」打開），或由 A 端提出紙本核對（輸入 mirror 查看）。'
           });
         }
         out.event({
           speaker: 'SYSTEM', kind: 'trap', audience: role, ref: trap.id,
-          text: '另一端已送出選擇，但這端的來源還是對不上。請完成 S3，或由 A 端提出紙本核對。'
+          text: '另一端選好了，可是這端的來源還對不上。請查完支線 S3（按下方的「證據」打開），或由 A 端提出紙本核對。'
         });
-        return result('blocked', '授權需要來源核對。請完成 S3，或由 A 端提出紙本核對。');
+        return result('blocked', '來源還沒核對，不能授權。請查完支線 S3（按下方的「證據」打開），或由 A 端提出紙本核對。');
       }
       if (entry?.[partner] == null) {
         if (!trap.partnerNotified) {
           trap.partnerNotified = true;
           out.event({
             speaker: 'SYSTEM', kind: 'system', audience: partner, ref: step.id,
-            text: '另一端的授權正等待來源核對。請先送出你的選擇；兩人一起完成 S3 也能解除。'
+            text: '另一端的授權被擋住了。請你先送出選擇，再請對方試一次。還是不行，就一起查支線 S3（按下方的「證據」打開）。'
           });
         }
         out.event({
@@ -829,9 +839,9 @@ function createEngine(content, { now = Date.now } = {}) {
           kind: 'trap',
           audience: role,
           ref: trap.id,
-          text: 'ECHO 已暫停這端的授權。請先讓另一端送出選擇，再試一次；完成 S3 也能解除。'
+          text: 'ECHO 已暫停這端的授權。請對方先送出選擇，你再試一次。還是不行，就一起查支線 S3（按下方的「證據」打開）。'
         });
-        return result('blocked', '這端被 ECHO 暫停。請對方先送出選擇，或一起完成 S3。');
+        return result('blocked', '這端被 ECHO 暫停了。請對方先送出選擇，你再試一次。');
       }
     }
     if (step.switchboard === true) return submitStartupBatch(state, role, step, text, out);
@@ -867,10 +877,26 @@ function createEngine(content, { now = Date.now } = {}) {
     if (step.mode !== 'joint') {
       solveStep(state, out, step, role, value);
       return result('correct', step.id === 'ch5.fragments' && state.solved['ch4.authorization']?.value === 'FOLLOW'
-        ? `答對了：${step.title}。ECHO 正在對講機提供校驗捷徑；也可以先自行核對來源。`
+        ? `答對了：${step.title}。校驗日期 ECHO 會在對講機報給你們，你們也可以自己核對來源。`
         : `答對了：${step.title}。`);
     }
     return submitJoint(state, role, step, value, out);
+  }
+
+  // A side case's answer, or a sentence meant for the partner, typed into the
+  // seal. Neither is a try at the seal's question.
+  function misplacedAnswer(state, role, step, text) {
+    if (matchesAnswer(text, step.answers)) return null;
+    // Not for a date: a wrong guess here would give the side case away.
+    const side = content.sides.find((candidate) => !state.sides[candidate.id]?.solved
+      && model.sideAvailable(candidate, state, role) && matchesAnswer(text, candidate.answers));
+    if (side && !/^\d{4}-/.test(normalizeAnswer(text))) {
+      return `這是支線 ${side.id.toUpperCase()} 的答案。請輸入 submit ${side.id} ${text}。這次不算答錯。`;
+    }
+    if (/\p{Script=Han}/u.test(text.replace(/[年月日號]/g, ''))) {
+      return '這裡只收英文和數字的答案。要跟對方說話，請用 COMMS，或輸入 say 再加上要說的話。這次不算答錯。';
+    }
+    return null;
   }
 
   // Both players work on the same questions, so a right answer can arrive just
@@ -895,17 +921,17 @@ function createEngine(content, { now = Date.now } = {}) {
 
     if (entry[partner] == null) {
       if (firstTime) out.lines(npc.jointWaiting, { speaker: 'SYSTEM', only: partner, immediate: true });
-      return result('waiting', '已送出，等待對方覆核。');
+      return result('waiting', `已送出 ${value}，等對方送出一樣的。`);
     }
     if (step.kind === 'choice' && entry[partner] !== value) {
       entry.A = null;
       entry.B = null;
       out.lines(npc.jointMismatch, { speaker: 'ECHO', immediate: true });
-      return result('mismatch', '兩端意見不一致，請協調後重新送出。');
+      return result('mismatch', '兩端選擇不一致。講好再送一次。');
     }
     const trap = model.activeTrap(state, role);
     if (trap?.source === 'b2' && !trap.requiresMirrorEvidence && step.id === 'ch4.authorization') {
-      releaseHold(state, out, role, '另一端的選擇已送到，兩端一致。這端的授權暫停解除。');
+      releaseHold(state, out, role, '兩端的選擇一致，這端的授權暫停已解除。');
     }
     solveStep(state, out, step, 'both', value);
     return result('correct', `雙方確認：${step.title}。`);
@@ -934,7 +960,7 @@ function createEngine(content, { now = Date.now } = {}) {
     const file = model.filesById.get(action.fileId);
     const status = file ? model.fileStatus(file, state, role) : 'absent';
     if (status === 'absent') throw new GameError('FILE_NOT_FOUND', '找不到這個檔案。', 404);
-    if (status === 'locked') throw new GameError('FILE_LOCKED', '檔案仍受保護。', 403);
+    if (status === 'locked') throw new GameError('FILE_LOCKED', '檔案還沒解鎖。', 403);
     if (state.opened[role].includes(file.id)) {
       if (requiresSourceAudit(state) && (file.id === 'main.a.checksum' || file.id === 'main.b.current_version')) {
         updateSourceAudit(state, out);
@@ -974,8 +1000,8 @@ function createEngine(content, { now = Date.now } = {}) {
     out.event({
       speaker: 'SYSTEM', kind: 'audit', audience: 'both', ref: 'ch5.proof',
       text: recovered
-        ? '兩端完成紙本校驗簿與版本差異的人工補核；原先的摘要紀錄已補上人工來源。'
-        : '兩端完成紙本校驗簿與版本差異的人工補核；校驗來源已確認。'
+        ? '紙本校驗簿跟版本差異，兩端都看過了。先前照 ECHO 講的填的日期，已補上人工核對。'
+        : '紙本校驗簿跟版本差異，兩端都看過了。校驗來源已確認。'
     });
   }
 
@@ -1031,8 +1057,10 @@ function createEngine(content, { now = Date.now } = {}) {
     const whole = lower.replace(PUNCTUATION, '');
     // Asked about himself, he always knows; a plain greeting must not take it.
     const about = named && (npc.laoxuReplies?.about || []).find((entry) => says(entry.keywords)
+      && (!entry.asking || ASKING.test(text))
       && (!entry.when || evaluate(entry.when, { state, role })));
     const answered = new Set();
+    let laoxuTopic = null; // a topic of his that came up but cannot be told now: 'told' or 'held'
     const toEcho = TO_ECHO.test(text);
     const echoAlone = ECHO_ALONE.test(text);
     const echoReply = echoReplyOf(state, role);
@@ -1042,12 +1070,17 @@ function createEngine(content, { now = Date.now } = {}) {
       const senderOnly = reaction.audience === 'sender';
       const firedKey = senderOnly ? `${reaction.id}:${role}` : reaction.id;
       const fired = state.firedReactions.includes(firedKey);
+      const his = speaker === 'RADIO' && !reaction.greeting && says(reaction.keywords) && !says(reaction.unless)
+        && (!reaction.when || evaluate(reaction.when, { state, role }));
+      if (his && fired) laoxuTopic = 'told';
       if (answered.has(speaker) || (fired && !reaction.again)) continue;
       if (speaker === 'RADIO' && toEcho && !LAOXU_NAMES.test(text)) continue;
+      // From chapter 6 he is running, then waiting at the door: no small talk.
+      if (speaker === 'RADIO' && state.chapter >= 6 && !reaction.late) continue;
       if (speaker === 'ECHO' && out.now < echoReply.quietUntil) continue;
       if (reaction.toEcho && !toEcho) continue;
       if (reaction.overheard && toEcho && !echoAlone) continue;
-      if (reaction.greeting && about) continue;
+      if (reaction.greeting && (about || (ASKING.test(text) && !reaction.keywords.includes(whole)))) continue;
       if (reaction.when && !evaluate(reaction.when, { state, role })) continue;
       if (reaction.role && reaction.role !== role) continue;
       if (!(reaction.stated ? states : says)(reaction.keywords) && !((speaker === 'ECHO' ? toEcho : named) && says(reaction.addressed))
@@ -1055,7 +1088,10 @@ function createEngine(content, { now = Date.now } = {}) {
       if (says(reaction.unless)) continue;
       if (reaction.toLaoxu && !(reaction.toLaoxu === 'named' ? named : toLaoxu)) continue;
       if (reaction.asking && !ASKING.test(text)) continue;
-      if (reaction.smallTalk && smallTalkPaused(state, role, out.now)) continue;
+      if (reaction.smallTalk && smallTalkPaused(state, role, out.now)) {
+        if (his) laoxuTopic = laoxuTopic || 'held';
+        continue;
+      }
       if (reaction.afterApology && smallTalkPaused(state, role, out.now, { apologyOnly: true })) continue;
       if (!fired) state.firedReactions.push(firedKey);
       out.lines(fired ? reaction.again : reaction.lines, {
@@ -1074,20 +1110,27 @@ function createEngine(content, { now = Date.now } = {}) {
         ensureEchoObservation(state, out.now, false)[role].lastObservedAt = echoReply.quietUntil - config.echoObservationCooldownMs;
       }
     }
-    if (toEcho && !answered.has('ECHO')) answerAsEcho(role, out, echoReply, !echoAlone && ASKING.test(text));
+    if (toEcho && !answered.has('ECHO')) answerAsEcho(state, role, out, echoReply, !echoAlone && ASKING.test(text));
 
     // Nothing above had an answer, but he was called by name.
     const replies = npc.laoxuReplies;
     if (!replies || !named || answered.has('RADIO')) return;
-    if (states(replies.unless) && !/[?？嗎呢]/.test(text)) return;
-    // Only his apology comes before an answer about himself.
-    if (smallTalkPaused(state, role, out.now, { apologyOnly: Boolean(about) })) return;
+    if (state.sides.s4?.solved && states(replies.unless) && !/[?？嗎呢]/.test(text)) return;
+    // Only his apology is not to be interrupted.
+    if (smallTalkPaused(state, role, out.now, { apologyOnly: true })) return;
     const reply = state.laoxuReply || (state.laoxuReply = { readyAt: 0, count: 0 });
     if (out.now < reply.readyAt) return;
-    const pool = about ? about.lines : ASKING.test(text) ? replies.questions : replies.others;
+    const pool = about?.lines || ((state.chapter >= 6 || (!ASKING.test(text) && smallTalkPaused(state, role, out.now))) && busyLines(state))
+      || (ASKING.test(text) ? replies[laoxuTopic] || replies.questions : replies.others);
     out.lines(pool[reply.count % pool.length], { speaker: 'RADIO', delay: 1200, immediate: true });
     reply.count += 1;
     reply.readyAt = out.now + replies.cooldownMs;
+  }
+
+  // What 老許 says when he has no time to chat, by where he is.
+  function busyLines(state) {
+    if (model.phaseOf(state) === 'final') return npc.radioFinal;
+    return state.chapter >= 6 ? npc.radioRunning : npc.radioPaused;
   }
 
   function echoReplyOf(state, role) {
@@ -1097,15 +1140,18 @@ function createEngine(content, { now = Date.now } = {}) {
 
   // ECHO was called and has nothing specific to say. Called again right away,
   // it visibly chooses not to answer.
-  function answerAsEcho(role, out, reply, asking) {
+  function answerAsEcho(state, role, out, reply, asking) {
     const replies = npc.echoReplies;
     if (!replies) return;
     const waiting = out.now < reply.readyAt;
-    const pool = asking ? replies.questions : replies.others;
-    out.lines(waiting ? replies.silent : pool[reply.count % pool.length], {
+    const pool = state.chapter >= 6 ? replies.late : asking ? replies.questions : replies.others;
+    if (waiting) {
+      out.event({ speaker: 'SYSTEM', kind: 'system', audience: role, text: replies.silent });
+      return;
+    }
+    out.lines(pool[reply.count % pool.length], {
       speaker: 'ECHO', kind: 'reply', only: role, delay: 1200, immediate: true
     });
-    if (waiting) return;
     reply.count += 1;
     reply.readyAt = out.now + replies.cooldownMs;
   }
@@ -1120,13 +1166,15 @@ function createEngine(content, { now = Date.now } = {}) {
 
     const targets = hintTargets(state, role);
     const target = targets.find((candidate) => candidate.id === action.target) || targets[0];
+    const lateCase = target && state.chapter >= 6 && !state.hintTier[target.id] && model.sidesById.get(target.id);
+    if (lateCase && npc.radioLateCase) {
+      out.lines(npc.radioLateCase.replace('{title}', lateCase.title), { speaker: 'RADIO', immediate: true });
+    }
     if (target && giveHint(state, out, target.id, target.hints)) return result('hint', '已呼叫老許，回話會出現在 COMMS。');
 
-    if (npc.radioPaused && smallTalkPaused(state, role, out.now)) {
-      out.lines(npc.radioPaused, { speaker: 'RADIO', immediate: true });
-      return result('idle', '已呼叫老許，回話會出現在 COMMS。');
-    }
-    const idle = (model.phaseOf(state) === 'final' && npc.radioFinal) || npc.radioIdle || [];
+    const apologizing = smallTalkPaused(state, role, out.now, { apologyOnly: true });
+    const paused = apologizing || smallTalkPaused(state, role, out.now) || state.chapter >= 6;
+    const idle = (apologizing ? npc.radioPaused : paused && busyLines(state)) || npc.radioIdle || [];
     if (idle.length === 0) return result('idle', '老許那邊沒有新消息。');
     out.lines(idle[state.counters.radioIdle % idle.length], { speaker: 'RADIO', immediate: true });
     state.counters.radioIdle += 1;
@@ -1181,7 +1229,7 @@ function createEngine(content, { now = Date.now } = {}) {
       if (hadPendingAuthorization) {
         out.event({
           speaker: 'SYSTEM', kind: 'system', audience: 'both', ref: 'ch4.authorization',
-          text: '先前待覆核的授權已撤回。請重新確認兩端狀態。'
+          text: '先前待覆核的授權已撤回，兩端講好再重新送出。'
         });
       }
     }
@@ -1196,7 +1244,7 @@ function createEngine(content, { now = Date.now } = {}) {
       if (trap.partnerNotified) {
         out.event({
           speaker: 'SYSTEM', kind: 'trap', audience: 'both', ref: trap.id,
-          text: '來源核對規則已更新。請完成 S3，或由 A 端提出紙本核對。'
+          text: '來源核對規則已更新。請查完支線 S3（按下方的「證據」打開），或由 A 端提出紙本核對。'
         });
       }
     }
@@ -1207,7 +1255,7 @@ function createEngine(content, { now = Date.now } = {}) {
 
   function restoreMirror(state, role, action, out) {
     requireStarted(state);
-    if (model.phaseOf(state) === 'ending') return result('stale', '遊戲已經結束。');
+    if (model.phaseOf(state) === 'ending') return result('stale', '結局已經決定。');
     const recovery = state.mirrorRecovery || (state.mirrorRecovery = {
       nextRequestId: 1, pending: null, restored: false
     });
@@ -1223,7 +1271,7 @@ function createEngine(content, { now = Date.now } = {}) {
       recovery.pending = null;
       out.event({
         speaker: 'SYSTEM', kind: 'mirror-recovery-cancelled', audience: 'both',
-        ref: action.requestId, text: '離線鏡像核對已取消；沒有檔案被恢復。'
+        ref: action.requestId, text: '紙本鏡像核對已取消，鏡像沒有恢復。'
       });
       return result('cancelled', '已取消鏡像復原請求。');
     }
@@ -1231,9 +1279,9 @@ function createEngine(content, { now = Date.now } = {}) {
     if (role === 'A' && mode === 'request') {
       // A's private decision is never exposed through B's pre-request errors.
       if (state.chapter < 4 || state.temptations?.a2?.state !== 'accepted') {
-        return result('unavailable', '目前沒有可用的離線鏡像復原。');
+        return result('unavailable', '目前沒有鏡像可以復原。');
       }
-      if (recovery.pending) return result('waiting', '鏡像復原請求已送出，等待另一端核對。');
+      if (recovery.pending) return result('waiting', '核對請求已經送出了，等待另一端確認。');
       if (!matchesAnswer(normalizedCode, [MIRROR_CODE])) {
         return result('invalid', '核對碼不符。請兩端再對一次 A 聯和 B 聯。');
       }
@@ -1241,15 +1289,15 @@ function createEngine(content, { now = Date.now } = {}) {
       recovery.pending = { requestId, initiator: 'A', at: out.now };
       out.event({
         speaker: 'SYSTEM', kind: 'mirror-recovery-request', audience: 'both', ref: requestId,
-        text: 'A 端提出 B1 紙本鏡像核對。B 端收到紙本核對請求，請確認來源。'
+        text: 'A 端提出 B1 紙本鏡像核對。B 端請輸入 mirror，照說明確認。'
       });
-      return result('waiting', '已送出鏡像核對，等待另一端確認。');
+      return result('waiting', '已送出核對請求，等待另一端確認。');
     }
 
     if (role === 'B' && mode === 'confirm') {
       const pending = recovery.pending;
       if (!pending || action.requestId !== pending.requestId) {
-        return result('stale', '目前沒有這筆待確認的鏡像復原請求。');
+        return result('stale', '目前沒有等你確認的鏡像復原請求。');
       }
       if (!matchesAnswer(normalizedCode, [MIRROR_CODE])) {
         return result('invalid', '核對碼不符。請兩端再對一次 A 聯和 B 聯。');
@@ -1258,25 +1306,25 @@ function createEngine(content, { now = Date.now } = {}) {
       recovery.restored = true;
       const trap = state.traps?.B;
       if (trap?.source === 'b2' && trap.requiresMirrorEvidence && !state.solved['ch4.authorization']) {
-        releaseHold(state, out, 'B', '紙本來源核對完成。B 端授權暫停解除，可以重新送出雙人選擇。');
+        releaseHold(state, out, 'B', '紙本來源核對完成。這端的授權暫停已解除，可以重新送出選擇。');
       }
       out.event({
         speaker: 'SYSTEM', kind: 'mirror-recovered', audience: 'both', ref: pending.requestId,
-        text: 'B1 紙本與兩端核對一致。A 端的 02:17:41 原始鏡像已恢復可讀。'
+        text: 'B1 紙本核對一致。A 端 02:17:41 的原始鏡像可以讀了。'
       });
       out.lines(npc.mirrorRecovered, { speaker: 'ECHO' });
-      return result('restored', '鏡像來源核對完成，原始檔已恢復。');
+      return result('restored', '核對完成，原始鏡像已恢復。');
     }
 
     if (role === 'B' && mode === 'decline') {
       const pending = recovery.pending;
       if (!pending || action.requestId !== pending.requestId) {
-        return result('stale', '目前沒有這筆待確認的鏡像復原請求。');
+        return result('stale', '目前沒有等你確認的鏡像復原請求。');
       }
       recovery.pending = null;
       out.event({
         speaker: 'SYSTEM', kind: 'mirror-recovery-declined', audience: 'both',
-        ref: pending.requestId, text: 'B 端未確認這筆紙本核對；鏡像維持不可讀，可以重新提出核對。'
+        ref: pending.requestId, text: 'B 端拒絕了這次紙本核對，鏡像還是讀不到。A 端可以再提一次。'
       });
       return result('declined', '已拒絕這筆鏡像復原請求。');
     }
@@ -1293,14 +1341,14 @@ function createEngine(content, { now = Date.now } = {}) {
     const pending = state.finalRoute?.pending;
     if (pending) {
       if (pending.initiator !== role) {
-        return result('route_pending', '另一端正在等待出口覆核。請使用 allow 或 block。');
+        return result('route_pending', '另一端的出口請求在等你回覆：輸入 route allow 或 route block。');
       }
-      return result('route_pending', '出口請求尚未覆核，不能改寫目前的請求。');
+      return result('route_pending', '你的出口請求還沒有回覆。要改選，先輸入 route withdraw 撤回。');
     }
 
     const choice = normalizeAnswer(action.choice);
     const option = model.finalOptions(state, role).find((candidate) => candidate.id === choice);
-    if (!option) throw new GameError('BAD_CHOICE', '請選擇可用的出口選項。');
+    if (!option) throw new GameError('BAD_CHOICE', '沒有這個出口選項。');
     if (!option.available) return result('unavailable', option.reason);
 
     if (choice === 'SOLO' || choice === 'BACKUP') {
@@ -1313,8 +1361,8 @@ function createEngine(content, { now = Date.now } = {}) {
         audience: 'both',
         ref: requestId,
         text: role === 'A'
-          ? 'A 端請求啟用 ECHO 的單人撤離覆核。B 端必須明確允許或攔截。'
-          : 'B 端請求啟用 ECHO 的備援出口覆核。A 端必須明確允許或攔截。'
+          ? 'A 端請 ECHO 開單人撤離路徑。B 端要回覆：允許或攔截。'
+          : 'B 端請 ECHO 開備援出口。A 端要回覆：允許或攔截。'
       });
       return result('waiting', '出口請求已送出，等待另一端允許或攔截。');
     }
@@ -1325,7 +1373,7 @@ function createEngine(content, { now = Date.now } = {}) {
     if (state.final[partner] == null) {
       if (firstTime) {
         out.lines(npc.finalWaiting, { speaker: 'SYSTEM', only: role, immediate: true });
-        out.event({ speaker: 'SYSTEM', kind: 'system', audience: partner, text: '另一端已做出選擇。' });
+        out.event({ speaker: 'SYSTEM', kind: 'system', audience: partner, text: '另一端選好了。' });
       }
       return result('waiting', '已送出，等待另一端。');
     }
@@ -1344,15 +1392,15 @@ function createEngine(content, { now = Date.now } = {}) {
     if (model.phaseOf(state) !== 'final') throw new GameError('NOT_FINAL', '出口協定還沒開啟。', 409);
 
     const pending = state.finalRoute?.pending;
-    if (!pending) return result('stale', '目前沒有等待覆核的出口請求。');
+    if (!pending) return result('stale', '目前沒有等人回覆的出口請求。');
     if (typeof action.requestId !== 'string' || action.requestId !== pending.requestId) {
-      return result('stale', '這個出口請求已經失效，請重新查看目前的覆核要求。');
+      return result('stale', '這個出口請求已經失效，請看畫面上目前的請求。');
     }
     if (pending.initiator === role && action.decision !== 'withdraw') {
-      return result('stale', '請等待另一端覆核這個出口請求。');
+      return result('stale', '這是你提出的請求，要等另一端回覆。');
     }
     if (pending.initiator !== role && action.decision === 'withdraw') {
-      return result('stale', '只有出口請求人可以撤回這個請求。');
+      return result('stale', '只有提出請求的人可以撤回。');
     }
     if (action.decision !== 'allow' && action.decision !== 'block' && action.decision !== 'withdraw') {
       throw new GameError('BAD_ROUTE_DECISION', '只能選擇 allow、block 或 withdraw。');
@@ -1369,7 +1417,7 @@ function createEngine(content, { now = Date.now } = {}) {
         kind: 'route-withdrawn',
         audience: 'both',
         ref: pending.requestId,
-        text: '特殊路徑的請求已撤回。還沒選的人，請從畫面上的出口裡選一個。'
+        text: '出口請求已撤回。還沒選的人，請選一個出口。'
       });
       return result('route_withdrawn', '已撤回出口請求，請重新選擇。');
     }
@@ -1392,9 +1440,10 @@ function createEngine(content, { now = Date.now } = {}) {
       kind: 'route-blocked',
       audience: 'both',
       ref: pending.requestId,
-      text: '特殊路徑的請求已被攔截。還沒選的人，請從畫面上的出口裡選一個。'
+      text: '出口請求被攔截了。還沒選的人，請選一個出口。'
     });
-    return result('route_blocked', '已攔截出口請求。還沒選的人，請從畫面上的出口裡選一個。');
+    return result('route_blocked', state.final[role]
+      ? '已攔截出口請求。你原本選的還在，等對方選。' : '已攔截出口請求。換你選一個出口。');
   }
 
   const handlers = {

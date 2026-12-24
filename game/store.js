@@ -51,7 +51,7 @@ function createStore({ engine, now = Date.now, ttlMs = SIX_HOURS, makeCode = ran
 
   function mustFind(code) {
     const room = find(code);
-    if (!room) throw new GameError('ROOM_NOT_FOUND', `找不到房間 ${code}，可能已過期。`, 404);
+    if (!room) throw new GameError('ROOM_NOT_FOUND', `找不到房間 ${code}。請再核對一次房號。號碼沒錯的話，請對方重新建立連線。`, 404);
     return room;
   }
 

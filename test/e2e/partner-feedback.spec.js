@@ -27,7 +27,7 @@ test('the first player to answer is told when the two answers disagree', async (
     await waitChapter(game.A, 4);
     await waitChapter(game.B, 4);
     await run(game.A, 'unlock LANTERN-042', { waitFor: line => line.startsWith('✔') });
-    await run(game.B, 'unlock FOLLOW', { waitFor: line => line.includes('等待') });
+    await run(game.B, 'unlock FOLLOW', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.A, 'unlock VERIFY', { waitFor: line => line.includes('不一致') });
     await expect(game.B.locator('#term-out')).toContainText('你先前送出的答案已清除');
     await expect(game.A.locator('#term-out')).not.toContainText('你先前送出的答案已清除');
@@ -41,20 +41,20 @@ test('the first player at the breaker panel sees each step resolve', async ({ br
   try {
     await run(game.A, 'unlock ORPHEUS-17', { waitFor: line => line.startsWith('✔') });
     const term = game.A.locator('#term-out');
-    await run(game.A, 'switch AUX', { waitFor: line => line.includes('等待') });
+    await run(game.A, 'switch AUX', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.B, 'switch AUX');
     await expect(term).toContainText('AUX 已由兩端確認（1/3）');
-    await run(game.A, 'switch EMERGENCY', { waitFor: line => line.includes('等待') });
+    await run(game.A, 'switch EMERGENCY', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.B, 'switch EMERGENCY');
     await expect(term).toContainText('配電盤斷開了');
-    await run(game.A, 'reset', { waitFor: line => line.includes('等待') });
+    await run(game.A, 'reset', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.B, 'reset');
     await expect(term).toContainText('配電盤已重置');
     // The same wrong switch on both sides is out of order, not a disagreement.
-    await run(game.A, 'switch CORE', { waitFor: line => line.includes('等待') });
+    await run(game.A, 'switch CORE', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.B, 'switch CORE');
     await expect(term).toContainText('CORE 不是這一格的開關');
-    await run(game.A, 'aux core emergency', { waitFor: line => line.includes('等待') });
+    await run(game.A, 'aux core emergency', { waitFor: line => /等(待|對方)/.test(line) });
     await run(game.B, 'reset');
     await run(game.A, 'reset');
     await expect(game.B.locator('#term-out')).toContainText('配電盤已重置');

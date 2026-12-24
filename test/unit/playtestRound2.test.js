@@ -93,7 +93,7 @@ test('老許 gives his view of ECHO when asked', () => {
 test('naming 老許 gets a rotating stock reply with a cooldown', () => {
   const game = gameAt(3);
   assert.deepEqual(say(game, 'A', '老許？').radio, linesOf('laoxu'));
-  const [first] = say(game, 'A', '老許你喜歡什麼顏色？').radio;
+  const [first] = say(game, 'A', '老許你會游泳嗎？').radio;
   assert.ok(laoxuReplies.questions.includes(first));
   assert.deepEqual(say(game, 'B', '老許那你會唱歌嗎').radio, [], 'cooldown');
   game.advance(laoxuReplies.cooldownMs);
@@ -108,7 +108,7 @@ test('naming 老許 gets a rotating stock reply with a cooldown', () => {
 
 test('stock replies respect the pause around S4 and repeated comfort', () => {
   const game = gameAt(5);
-  assert.deepEqual(say(game, 'A', '老許你喜歡什麼顏色？').radio, []);
+  assert.deepEqual(say(game, 'A', '老許我們很好').radio, content.npc.radioPaused);
   game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
   game.advance(20000);
   assert.deepEqual(say(game, 'A', '老許你喜歡什麼顏色？').radio, []);
@@ -161,7 +161,7 @@ test('the mirror pause log, the file and the release message agree', () => {
     assert.ok(!game.view('B').files.some((file) => file.path === '/private/mirror_from_A.tmp'));
     const said = texts(game, 'B').filter((text) => text.includes('A 端鏡像沒有歸還'));
     assert.equal(said.length, 1, name);
-    assert.match(said[0], /授權暫停解除/);
+    assert.match(said[0], /授權暫停已解除/);
     assert.doesNotMatch(said[0], /來源核對完成/);
     assert.ok(!texts(game, 'A').some((text) => text.includes('沒有歸還')));
   }
@@ -321,12 +321,12 @@ test('老許 gives no false alibi about that night', () => {
     '老許半夜兩點你在哪', '老許警報響的時候你人在哪', '老許禮拜五晚上你在哪']) {
     game.advance(laoxuReplies.cooldownMs);
     const { radio } = say(game, 'A', text); // an idle nudge may come up too
-    assert.ok(radio.includes(laoxuReplies.about[0].lines[0]), `${text}: ${radio}`);
+    assert.ok(radio.includes(laoxuReplies.about.find((entry) => entry.keywords.includes('那天')).lines[0]), `${text}: ${radio}`);
     assert.ok(!radio.some((line) => /警衛室啦|樓梯口啦/.test(line)), `${text}: ${radio}`);
   }
   game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
   game.advance(120000);
-  assert.deepEqual(say(game, 'A', '老許那天晚上你在哪').radio, laoxuReplies.about[1].lines);
+  assert.deepEqual(say(game, 'A', '老許那天晚上你在哪').radio, laoxuReplies.about.filter((entry) => entry.keywords.includes('那天'))[1].lines);
 });
 
 test('a question with 沒關係 in it does not use up the comfort scene', () => {

@@ -114,9 +114,9 @@ test('ECHO changes its LUCID response after the s2 evidence is found', () => {
   game.act('B', { type: 'chat', text: '我們找到暗號了' });
   game.advance(10000);
   const afterB = game.view('B').events.map((event) => event.text);
-  assert.ok(afterB.includes('我知道你們已經找到 LUCID 了。'));
-  assert.ok(afterB.includes('那不是求救暗號，是我替你們留下的測試標記。你們把它當成警告，也會被記進紀錄。'));
-  assert.equal(game.view('A').events.filter((event) => event.text === '我知道你們已經找到 LUCID 了。').length, 0);
+  assert.ok(afterB.includes('你們找到 LUCID 了。'));
+  assert.ok(afterB.includes('那是測試用的標記，我放的。你們不要想太多。'));
+  assert.equal(game.view('A').events.filter((event) => event.text === '你們找到 LUCID 了。').length, 0);
 });
 
 test('real mainline keeps the power route and archive proof genuinely two-person', () => {

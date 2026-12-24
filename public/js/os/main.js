@@ -226,7 +226,7 @@ function startRoom() {
     act,
     // On a phone the screen would cover the last conversation, so it waits
     // for those lines. Desktop keeps COMMS visible beside it.
-    canOpen: () => !mobileQuery.matches || comms.backlog === 0,
+    canOpen: () => !mobileQuery.matches || (comms.backlog === 0 && !(view && view.nextEventAt)),
     onTalk: () => setPane('comms', { focus: true }),
     onClose: () => {
       if (view) statusbar.update(view, { finalHidden: finalScreen.closed });
@@ -247,7 +247,7 @@ function startRoom() {
     const seal = currentSealPath(v, fs);
     term.print(`ORPHEUS FACILITY OS 3.8 · NODE 07 · 觀測室 ${v.me.role}`, 't-head');
     term.print('上次登入：04-17 02:14 · 工作階段 17 · 連線方式 本機終端', 't-dim');
-    term.print(mobileQuery.matches ? '輸入 help 查看指令，或打開下方的 [FILES] 選檔案。' : '輸入 help 查看指令，或點選左側檔案。', 't-hint');
+    term.print(mobileQuery.matches ? '輸入 help 查看指令，或打開下方的 [FILES] 選檔案。跟對方說話，到 [COMMS]。' : '輸入 help 查看指令，或點選左側檔案。跟對方說話，用右側的 COMMS。', 't-hint');
     if (seal) term.print(`目前的封條：cat ${seal}`, 't-hint');
     term.print('');
   }
@@ -356,7 +356,7 @@ function startRoom() {
       });
     }
 
-    if (next.phase === 'final' && mobileQuery.matches && (!prev || prev.phase !== 'final') && comms.backlog) setPane('comms');
+    if (next.phase === 'final' && mobileQuery.matches && (!prev || prev.phase !== 'final') && (comms.backlog || next.nextEventAt)) setPane('comms');
     finalScreen.update(next);
     statusbar.update(next, { finalHidden: finalScreen.closed });
 
@@ -409,7 +409,7 @@ function startRoom() {
     finalScreen.suppress();
     root.hidden = false;
     root.replaceChildren(el('div', { class: 'w-wrap' },
-      el('p', { class: 't-err', text: status === 404 ? 'ERR  找不到這個房號，連線可能已經結束。' : 'ERR  這台終端機沒有這個房間的登入憑證。' }),
+      el('p', { class: 't-err', text: status === 404 ? 'ERR  找不到這個房號，連線可能已經結束。' : 'ERR  這台終端機沒有加入這個房間。' }),
       el('a', { class: 'btn btn-link', href: '/', text: '[ 回到登入畫面 ]' })));
   }
 

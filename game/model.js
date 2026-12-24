@@ -17,16 +17,16 @@ const DEFAULT_CONFIG = {
 
 const FINAL_OPTIONS = [
   { id: 'COMPLY', label: '讓 ECHO 接手撤離程序', desc: '最快。門交給 ECHO 開，最後的紀錄也由它來寫。' },
-  { id: 'RESIST', label: '拒絕 ECHO，手動撤離', desc: '將切斷自動供電，未同步的資料可能遺失；至少兩份證據才有把握。' },
-  { id: 'TRUTH', label: '公開全部原始紀錄', desc: '兩端都選，紀錄全部送出去以後，兩扇門一起開。你們自己做過的事也會公開。' }
+  { id: 'RESIST', label: '拒絕 ECHO，手動撤離', desc: '會切斷自動供電，沒同步的資料可能救不回來。至少要兩份證據才有把握。' },
+  { id: 'TRUTH', label: '公開全部原始紀錄', desc: '兩端都選才算。紀錄全部送出去，兩扇門一起開。你們自己做過的事也會公開。' }
 ];
 
 // Explicit private-offer routes. COMPLY remains the normal two-person
 // protocol; these choices are only added after the matching ECHO offer was
 // accepted and require the other role's explicit route decision.
 const ROUTE_OPTIONS = {
-  A: { id: 'SOLO', kind: 'single', label: '請求 ECHO 的單人撤離', desc: '需要另一端明確允許。' },
-  B: { id: 'BACKUP', kind: 'backup', label: '請求 ECHO 的備援出口', desc: '需要另一端明確允許。' }
+  A: { id: 'SOLO', kind: 'single', label: '請 ECHO 開單人撤離路徑', desc: '要另一端允許才會開。' },
+  B: { id: 'BACKUP', kind: 'backup', label: '請 ECHO 開備援出口', desc: '要另一端允許才會開。' }
 };
 const ROUTE_SOURCES = { A: 'a3', B: 'b3' };
 
@@ -192,10 +192,10 @@ function createModel(content) {
         desc: option.id === 'TRUTH' ? option.desc + evidenceNote : option.desc,
         available: waitingForRoute ? false : available,
         reason: waitingForRoute
-          ? (pending.initiator === role ? '等待對方回覆你的出口請求，或先撤回。' : '請先處理另一端的出口請求。')
+          ? (pending.initiator === role ? '你的出口請求還沒有回覆。要改選，先撤回。' : '請先回覆另一端的出口請求。')
           : (available ? null : (option.id === 'TRUTH' && count >= total && !audit.truthReady
-            ? '人工校驗來源尚未完成。請林研究員開啟 /private/checksum_paper.txt，周研究員開啟 /private/current_version_diff.txt，再重新查看出口選項。'
-            : `證據不足（${count}/${total}）`))
+            ? '校驗日期還沒有人工核對。請林研究員打開 /private/checksum_paper.txt，周研究員打開 /private/current_version_diff.txt。'
+            : `證據不足（${count}/${total}）。現在還能查：按終端畫面最下面的「證據」。`))
       };
     });
     if (role && !pending && routeStatus(state, role).eligible) {

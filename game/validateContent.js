@@ -263,9 +263,11 @@ function validateContent(content) {
   }
   checkLines(npc.mirrorRecovered, 'npc.mirrorRecovered');
   checkLines(npc.radioFinal, 'npc.radioFinal');
+  checkLines(npc.radioRunning, 'npc.radioRunning');
+  if (npc.radioLateCase && !npc.radioLateCase.includes('{title}')) error('npc.radioLateCase: needs {title}');
   checkLines(npc.radioPaused, 'npc.radioPaused');
   if (npc.laoxuReplies) {
-    for (const pool of ['questions', 'others']) {
+    for (const pool of ['questions', 'told', 'held', 'others']) {
       if (!npc.laoxuReplies[pool]?.length) error(`npc.laoxuReplies.${pool}: needs lines`);
       checkLines(npc.laoxuReplies[pool], `npc.laoxuReplies.${pool}`);
     }

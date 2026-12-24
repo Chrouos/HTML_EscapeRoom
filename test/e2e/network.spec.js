@@ -104,7 +104,7 @@ test('a slow phone link still delivers the late game', async ({ browser }) => {
     await expect(game.A.locator('#comms-log')).toContainText('慢慢來', { timeout: 20000 });
     expect(await unlock(game.A, 'MANUAL OVERRIDE')).toBe('waiting');
     await run(game.B, 'unlock MANUAL OVERRIDE');
-    await expect(game.A.locator('#final')).toBeVisible({ timeout: 25000 });
+    await expect(game.A.locator('#final')).toBeVisible({ timeout: 60000 });
   } finally {
     await close(game.contexts);
   }

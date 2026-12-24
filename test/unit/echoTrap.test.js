@@ -40,11 +40,11 @@ test('accepting b2 holds B at the joint authorization until A checks first', () 
   assert.equal(blocked.status, 'blocked');
   assert.match(blocked.message, /請對方先送出|證據/);
   assert.equal(game.state.traps.B.source, 'b2');
-  const partnerNotice = game.view('A').events.filter(event => event.text.includes('另一端的授權正等待來源核對'));
+  const partnerNotice = game.view('A').events.filter(event => event.text.includes('另一端的授權被擋住了'));
   assert.equal(partnerNotice.length, 1);
   assert.ok(!partnerNotice[0].text.includes('鏡像'));
   game.act('B', { type: 'submit', stepId: 'ch4.authorization', value: 'VERIFY' });
-  assert.equal(game.view('A').events.filter(event => event.text.includes('另一端的授權正等待來源核對')).length, 1);
+  assert.equal(game.view('A').events.filter(event => event.text.includes('另一端的授權被擋住了')).length, 1);
 
   assert.equal(game.act('A', { type: 'submit', stepId: 'ch4.authorization', value: 'VERIFY' }).status, 'waiting');
   assert.throws(() => game.act('B', { type: 'submit', stepId: 'ch4.authorization', value: ' ' }), /請輸入答案/);
@@ -124,8 +124,9 @@ test('accepting a2 after b2 upgrades an unresolved hold without exposing the cho
   assert.equal(blocked.status, 'blocked');
   // Same wording as an ordinary hold: naming the paper route here would tell
   // B what A privately agreed to.
-  assert.match(blocked.message, /S3/);
-  assert.doesNotMatch(blocked.message, /紙本/);
+  assert.match(blocked.message, /請對方先送出選擇，你再試一次/);
+  assert.ok(game.view('B').events.some((event) => event.kind === 'trap' && /支線 S3（按下方的「證據」打開）/.test(event.text)));
+  assert.ok(!game.view('B').events.some((event) => /紙本核對/.test(event.text)));
   game.act('A', { type: 'submit', stepId: 'ch4.authorization', value: 'VERIFY' });
   const stillBlocked = game.act('B', { type: 'submit', stepId: 'ch4.authorization', value: 'VERIFY' });
   assert.equal(stillBlocked.status, 'blocked');

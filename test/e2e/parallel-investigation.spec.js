@@ -1,6 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const { startGame, debug, waitChapter, run, answerTemptation, noHorizontalOverflow } = require('./helpers');
 
+// With one question left there is nothing to choose, so no chooser is drawn.
+async function onlyQuestion(page, title) {
+  await expect(page.locator('.seal-block').last().locator('.seal-title')).toContainText(title);
+  await expect(page.locator('.seal-block').last().locator('.parallel-step')).toHaveCount(0);
+}
+
 test('chapter 3 lets both players choose independent questions without stealing input', async ({ browser }) => {
   test.setTimeout(180000);
   const game = await startGame(browser, { width: 390, height: 844 });
@@ -23,7 +29,7 @@ test('chapter 3 lets both players choose independent questions without stealing 
     await game.A.locator('[data-parallel-step-id="ch3.record"]').click();
     await run(game.A, '2038-04-17', { waitFor: line => line.startsWith('✔') });
     await expect(game.B.locator('#term-input')).toHaveValue('BETA ALPHA');
-    await expect(game.B.locator('[data-parallel-step-id="ch3.timeline"]')).toHaveAttribute('aria-pressed', 'true');
+    await onlyQuestion(game.B, '硬碟排序');
 
     // Finish the other branch; the end of CH3 should be reachable and the
     // A-only ECHO mirror offer must appear after the timeline is solved.
@@ -83,7 +89,7 @@ test('chapter 3 clears the selected draft when the partner solves that question'
     await game.B.locator('[data-parallel-step-id="ch3.timeline"]').click();
     await run(game.B, 'BETA ALPHA GAMMA', { waitFor: line => line.startsWith('✔') });
 
-    await expect(game.A.locator('[data-parallel-step-id="ch3.record"]')).toHaveAttribute('aria-pressed', 'true');
+    await onlyQuestion(game.A, '原始日期');
     await expect(game.A.locator('#term-input')).toHaveValue('');
     await expect(game.A.locator('#term-out')).toContainText('未送出的舊草稿已清除，避免誤送');
     const output = await run(game.A, '2038-04-17', { waitFor: line => line.startsWith('✔') });
@@ -136,7 +142,7 @@ test('chapter 3 preserves characters typed while a stale submit is waiting', asy
     await run(game.B, 'BETA ALPHA GAMMA', { waitFor: line => line.startsWith('✔') });
     releaseRequest();
     await pending;
-    await expect(game.A.locator('[data-parallel-step-id="ch3.record"]')).toHaveAttribute('aria-pressed', 'true');
+    await onlyQuestion(game.A, '原始日期');
     await expect(game.A.locator('#term-input')).toHaveValue('NEW DRAFT');
     await expect(game.A.locator('#term-out')).toContainText('草稿已保留');
     expect(game.A.errors).toEqual([]);
@@ -155,7 +161,7 @@ test('direct unlock enters the remaining parallel question as an answer prompt',
     await waitChapter(game.A, 3);
     await run(game.A, 'unlock BETA ALPHA GAMMA', { waitFor: line => line.startsWith('✔') });
     await expect(game.A.locator('#term-prompt')).toHaveText('UNLOCK 03 ›');
-    await expect(game.A.locator('.parallel-step[aria-pressed="true"]')).toContainText('原始日期');
+    await onlyQuestion(game.A, '原始日期');
     await run(game.A, '2038-04-17', { waitFor: line => line.startsWith('✔') });
     await waitChapter(game.A, 4);
   } finally {
@@ -170,7 +176,7 @@ test('an answer the partner has just given is reported as solved, not denied', a
     await waitChapter(game.B, 3);
     await run(game.B, 'cat /case/03_cold_storage.lock');
     await run(game.A, 'unlock BETA ALPHA GAMMA', { waitFor: line => line.startsWith('✔') });
-    await expect(game.B.locator('.parallel-step[aria-pressed="true"]')).toContainText('原始日期');
+    await onlyQuestion(game.B, '原始日期');
     const late = await run(game.B, 'BETA ALPHA GAMMA', { waitFor: line => line.includes('對方已經解開了') });
     expect(late.some(line => line.startsWith('✖'))).toBe(false);
     const words = await run(game.B, 'GAMMA ALPHA BETA', { waitFor: line => line.startsWith('✖') });

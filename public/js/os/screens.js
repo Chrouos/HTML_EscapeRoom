@@ -71,9 +71,9 @@ export function createWaiting(root) {
         el('p', { text: '1. 請對方用自己的電腦或手機打開這個網站。' }),
         el('p', { text: '2. 在首頁按 [2] 加入連線，輸入上面的房號。' }),
         el('p', { text: '   或者，直接把邀請連結傳給對方。' }),
-        el('p', { text: '3. 兩台終端機都連上後，系統會自動開機。' }),
+        el('p', { text: '3. 兩台都連上，就會自動開機。' }),
         el('p', { text: '同一個瀏覽器只能當一位受試者。想自己試玩兩邊，請用無痕視窗開第二台。' })),
-      el('div', { class: 'w-foot', text: '兩個觀測室彼此看不見，只能靠對講機溝通。' })
+      el('div', { class: 'w-foot', text: '兩間觀測室看不到彼此，只能用對講機講話。' })
     ));
 
     let dots = 0;
@@ -167,8 +167,8 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
     const routeLabel = pendingRoute && pendingRoute.kind === 'backup' ? '備援出口' : '單人撤離路徑';
     const routeText = pendingRoute
       ? (routeIsMine
-        ? `你已送出「${routeLabel}」請求。等待對方回覆；你不能代替對方決定。`
-        : `對方請求啟用「${routeLabel}」。你可以允許，或攔截並返回出口選擇；攔截後該路徑將取消，之後不可再次提出。`)
+        ? `你請求了「${routeLabel}」，等待對方回覆。`
+        : `對方請求「${routeLabel}」。你可以允許，也可以攔截。攔截之後，對方不能再提。`)
       : '';
     // The receiver may already have committed an ordinary exit before the
     // special route arrived. Keep that choice private (the requester only
@@ -178,18 +178,18 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       && !['SOLO', 'BACKUP', 'ALLOW'].includes(final.mine);
     const routeChoiceCopy = routeIsIncoming
       ? (ordinaryChoice
-        ? '你已送出普通出口選擇。允許會取代你先前的選擇並直接結束；攔截則保留它。'
-        : '你尚未送出普通出口選擇。允許會直接結束這次撤離；攔截後你仍可選擇普通出口。')
+        ? '你已經選了出口。允許會取代你先前的選擇，直接結束；攔截就照你原本選的。'
+        : '你還沒選出口。允許就直接結束；攔截的話，你還可以自己選。')
       : '';
     const routeEvidence = pendingRoute && pendingRoute.evidenceFound
-      ? 'S3 證據已找到，可供人工核對。'
+      ? '你們查過 S3：林澄還沒開口，ECHO 就先寫好了那句話。'
       : pendingRoute
-        ? '還沒找到 S3 證據。你仍然可以允許，只是這個請求的來源沒有人核對過。'
+        ? 'S3 還沒查清楚，這個請求的來源沒有人核對過。'
         : '';
     const routeRisk = pendingRoute
       ? (routeIsMine
-        ? '風險：放行不代表雙人安全撤離。ECHO 會先嘗試開你的門，對方可能仍被留在房內。'
-        : '風險：允許不代表雙人安全撤離。ECHO 會先嘗試開啟請求人那一端的門，你可能仍被留在房內。')
+        ? '風險：ECHO 會先開你這邊的門，對方可能被留在裡面。'
+        : '風險：ECHO 會先開對方那邊的門，你可能被留在裡面。')
       : '';
     const s1Found = (view.evidence?.items || []).some(item => item.id === 's1');
     const route = pendingRoute ? el('section', {
@@ -205,15 +205,15 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       }) : null,
       el('p', { class: 'final-route-risk', text: routeRisk }),
       el('p', { class: `final-route-evidence ${pendingRoute.evidenceFound ? 'is-found' : 'is-missing'}`, text: routeEvidence }),
-      s1Found ? el('p', { class: 'final-route-evidence is-found', text: 'M-04 曾被剪接；ECHO 提供的畫面可能經過編排，判斷出口狀態時要留意。' }) : null,
+      s1Found ? el('p', { class: 'final-route-evidence is-found', text: 'M-04 曾被剪接。ECHO 給的畫面不能當真，門有沒有開要自己確認。' }) : null,
       routeIsIncoming || routeIsMine ? el('div', { class: 'final-route-actions', role: 'group', 'aria-label': routeIsIncoming ? '路徑請求回覆' : '路徑請求操作' },
         routeIsIncoming ? el('button', {
           type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'allow' },
-          text: '[ 允許撤離路徑 ]'
+          text: '[ 允許 ]'
         }) : null,
         routeIsIncoming ? el('button', {
           type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'block' },
-          text: '[ 攔截並返回出口選擇 ]'
+          text: '[ 攔截 ]'
         }) : null,
         routeIsMine ? el('button', {
           type: 'button', class: 'btn final-route-action', dataset: { routeDecision: 'withdraw' },
@@ -233,7 +233,7 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       el('div', { class: 'tempt-head' },
         el('span', { id: 'final-whisper-title', text: 'ECHO · 私訊' }),
         el('span', { class: 'tempt-title', text: temptation.title || '' })),
-      el('div', { class: 'tempt-note', text: '只有你看得到這則訊息。也可以先略過，直接選擇撤離方式。' }),
+      el('div', { class: 'tempt-note', text: '只有你看得到。不回也可以，直接選撤離方式就好。' }),
       el('div', { class: 'final-whisper-copy' },
         ...(temptation.message || []).map(text => el('p', { text }))),
       el('div', { class: 'tempt-actions final-whisper-actions' },
@@ -253,7 +253,7 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       if (!response.ok) {
         whisper.dataset.busy = 'false';
         whisper.querySelectorAll('button').forEach(button => { button.disabled = false; });
-        message.textContent = response.message || response.result?.message || '私訊回覆失敗，請再試一次。';
+        message.textContent = response.message || response.result?.message || '私訊沒有送出去，請再試一次。';
         return;
       }
       const next = response.view;
@@ -280,7 +280,7 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       if (!response.ok) {
         lastSig = '';
         render(response.view?.phase === 'final' ? response.view : view);
-        message.textContent = response.message || response.result?.message || '路徑回覆失敗，請再試一次。';
+        message.textContent = response.message || response.result?.message || '回覆沒有送出去，請再試一次。';
         return;
       }
       const next = response.view;
@@ -293,10 +293,10 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
         // overlay should say so instead of repeating the generic reselect copy.
         message.classList.add('is-ok');
         message.textContent = status === 'route_blocked' && ordinaryChoice
-          ? '已攔截出口請求。你先前的普通出口選擇已保留。'
+          ? '已攔截出口請求。你原本選的出口還在。'
           : response.result?.message || (next.final.pendingRoute
-            ? '路徑請求尚未完成，請再試一次。'
-            : '出口請求已撤回，現在可以重新選擇。');
+            ? '請求還沒處理完，請再試一次。'
+            : '出口請求已撤回，可以重新選。');
       }
     }
 
@@ -341,25 +341,28 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       ev.count === 0 ? el('div', { class: 'fe-item t-dim', text: '（沒有任何證據）' }) : null,
       ...(final.sourceNotes || []).map(text => el('div', { class: 'fe-missing', text: `⚠ ${text}` })));
 
-    let waitText = '兩端各自選擇，對方看不到你的選擇。雙方都送出就定案，不會重來。';
+    let waitText = '各選各的，對方看不到你選什麼。兩端都送出就定了，不能重來。';
     // Rules, not preferences: what a split vote does.
     const truthOpen = (final.options || []).some(option => option.id === 'TRUTH' && option.available !== false);
-    const splitRule = `兩端選的不一樣時：只有一端選 COMPLY，後面由 ECHO 處理。${truthOpen
+    const splitRule = `兩端選的不一樣：只要有一端選 COMPLY，後面就交給 ECHO。${truthOpen
       ? '一端選 RESIST、一端選 TRUTH，就照 RESIST 手動撤離，紀錄不會公開。' : ''}`;
     // A request is not a choice yet: it waits for an answer.
-    if (routeIsMine) waitText = `你選了 ${final.mine}。等待對方回覆；撤回請求後才可重新選擇。`;
+    if (routeIsMine) waitText = `你選了 ${final.mine}，等待對方回覆。要改選，先撤回請求。`;
     else if (routeIsIncoming) {
       waitText = ordinaryChoice
-        ? '對方的請求在等你回覆。請明確允許或攔截；攔截後保留你原本的選擇。'
-        : '對方的請求在等你回覆。請明確允許或攔截；攔截後你可以再選普通出口。';
+        ? '對方的請求在等你回覆。攔截的話，你原本的選擇不變。'
+        : '對方的請求在等你回覆。攔截的話，你再自己選。';
     } else if (final.mine) {
-      waitText = final.partnerChosen ? '雙方都已送出。主控台處理中' : `你選了 ${final.mine}。等待對方；對方送出前仍可更改。`;
-    } else if (final.partnerChosen) waitText = '對方已經做出選擇。輪到你了。';
+      waitText = final.partnerChosen ? '雙方都已送出。主控台處理中' : `你選了 ${final.mine}，等待對方。對方送出前仍可更改。`;
+    } else if (final.partnerChosen) waitText = '對方選好了，換你。';
     const partnerState = routeIsMine ? '還沒回覆你的請求'
       : routeIsIncoming ? '提出請求，等你回覆'
         : final.partnerChosen ? '已經選了' : '還沒選';
-    message = el('div', { class: 'final-msg', role: 'status' });
+    message = el('div', { class: `final-msg ${final.routeNotice ? 'is-ok' : ''}`, role: 'status', text: final.routeNotice || '' });
 
+    const footHint = routeIsIncoming ? '在終端也能回覆：route allow 或 route block。'
+      : routeIsMine ? '在終端也能撤回：route withdraw。'
+        : '在終端也能選，例如 choose RESIST。';
     const progress = [
       el('div', { class: `final-wait ${final.mine ? 'is-waiting' : ''}` },
         final.mine ? el('span', { class: 'heartbeat', 'aria-hidden': 'true', text: '♥' }) : null,
@@ -378,15 +381,14 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
       pendingRoute ? null : bigTextNode('EXIT', 'final-big'),
       whisper,
       route,
-      // Next to the request, not below the locked options and off the screen.
-      ...(pendingRoute ? progress : []),
+      // Above the options: below them, a phone's footer covers it.
+      ...progress,
+      message,
       options,
       pendingRoute ? null : el('div', { class: 'final-rule', text: splitRule }),
       evidence,
-      ...(pendingRoute ? [] : progress),
-      message,
       el('div', { class: 'final-foot' },
-        el('span', { class: 't-dim', text: '可以先用對講機跟對方討論。也能在終端輸入 choose RESIST 這樣的指令。' }),
+        el('span', { class: 't-dim', text: `先用對講機跟對方講好。${footHint}` }),
         el('button', { type: 'button', class: 'btn final-talk', text: '[ 對講機 ]', onclick: () => { hide(true); onTalk(); } }),
         el('button', { type: 'button', class: 'btn', text: '[ 返回終端 ]', onclick: () => hide(true) }))
     ));
@@ -548,7 +550,7 @@ export async function playEnding(root, view, { instant = false } = {}) {
     const finalChoiceLabel = value => ({
       SOLO: 'SOLO（單人撤離請求）',
       BACKUP: 'BACKUP（備援出口請求）',
-      ALLOW: 'ALLOW（允許對方路徑）',
+      ALLOW: 'ALLOW（放行對方）',
       COMPLY: 'COMPLY（讓 ECHO 接手）',
       RESIST: 'RESIST（手動撤離）',
       TRUTH: 'TRUTH（公開原始紀錄）'
@@ -562,11 +564,11 @@ export async function playEnding(root, view, { instant = false } = {}) {
     const auth = debrief.authorization || {};
     const sourceAudit = debrief.authorizationAudit || {};
     const sourceAuditText = sourceAudit.status === 'auto'
-      ? '校驗日期記在 ECHO 整理的摘要中，兩端沒有完成紙本與版本差異的人工核對。'
+      ? '校驗日期是照 ECHO 講的填的。紙本校驗簿跟版本差異，沒有兩端都看過。'
       : sourceAudit.status === 'manual' && sourceAudit.recoveredFromAuto
-        ? '起初沿用 ECHO 整理的摘要，之後兩端補看紙本校驗簿與版本差異。'
+        ? '校驗日期先照 ECHO 講的填，之後兩端補看紙本校驗簿與版本差異。'
         : sourceAudit.status === 'manual'
-          ? '兩端查看紙本校驗簿與版本差異，完成來源核對。'
+          ? '兩端都看過紙本校驗簿跟版本差異，才填校驗日期。'
           : null;
     const debriefBox = el('div', { class: 'debrief' },
       bigTextNode('DEBRIEF', 'debrief-big'),
@@ -575,14 +577,14 @@ export async function playEnding(root, view, { instant = false } = {}) {
       section('控制室授權', ['A', 'B'].filter(r => auth[r] !== undefined).map(r => `${nameOf(r)}：${auth[r] || '未表態'}`)),
       sourceAuditText ? section('校驗來源', [sourceAuditText]) : null,
       debrief.finalChoices ? section('最後的選擇', ['A', 'B'].map(r => `${nameOf(r)}：${finalChoiceLabel(debrief.finalChoices[r])}`)) : null,
-      (debrief.routeHistory || []).length ? section('出口路徑覆核', debrief.routeHistory.map(route => {
+      (debrief.routeHistory || []).length ? section('出口請求', debrief.routeHistory.map(route => {
         const kind = route.kind === 'backup' ? '備援出口' : '單人撤離';
         const status = { allowed: '對方允許', blocked: '對方攔截', withdrawn: '本人撤回' }[route.status] || '狀態不明';
         return `${nameOf(route.initiator)}提出${kind}：${status}。`;
       })) : null,
       section('你做過的決定', (debrief.myChoices || []).map(itemText)),
       section('你不知道的事', (debrief.partnerSecrets || []).map(itemText)),
-      section('用時', [debrief.durationMs ? formatClock(debrief.durationMs) : '--:--']),
+      section('花了多久', [debrief.durationMs ? formatClock(debrief.durationMs) : '--:--']),
       el('div', { class: 'ending-actions' }, el('a', { class: 'btn btn-link', href: '/', text: '[ 重新開始 ]' })));
     wrap.append(debriefBox);
     if (!instant && !reducedMotion) {

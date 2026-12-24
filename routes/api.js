@@ -29,7 +29,7 @@ function createApiRoutes({ store, engine }) {
   function authenticate(request, response, next) {
     const { code } = request.params;
     if (!isRoomCode(code) || !store.hasRoom(code)) {
-      return sendError(response, 404, 'ROOM_NOT_FOUND', `找不到房間 ${code}，可能已過期。`);
+      return sendError(response, 404, 'ROOM_NOT_FOUND', `找不到房間 ${code}。請再核對一次房號。號碼沒錯的話，請對方重新建立連線。`);
     }
     const role = store.roleFor(code, readRoomToken(request, code));
     if (!role) return sendError(response, 401, 'UNAUTHORIZED', '這台終端沒有加入這個房間。');

@@ -12,7 +12,7 @@ test('FOLLOW takes ECHO’s shortcut and two players can repair the source recor
     expect(await unlock(game.B, 'FOLLOW')).toBe('correct');
     await waitChapter(game.A, 5);
     const fragmentResult = await run(game.A, 'unlock 2 4 1 3', { waitFor: line => line.startsWith('✔') });
-    expect(fragmentResult.join('\n')).toContain('ECHO 正在對講機提供校驗捷徑');
+    expect(fragmentResult.join('\n')).toContain('ECHO 會在對講機報給你們');
     await expect(game.A.locator('#comms-log')).toContainText('2038-04-18', { timeout: 30000 });
     expect(await unlock(game.A, '2038-04-18')).toBe('waiting');
     expect(await unlock(game.B, '2038-04-18')).toBe('correct');
@@ -52,7 +52,7 @@ test('VERIFY asks both terminals to open their sources before the date is accept
     await waitChapter(game.A, 5);
     expect(await unlock(game.A, '2 4 1 3')).toBe('correct');
     const blocked = await run(game.A, 'unlock 2038-04-18', { waitFor: line => line.startsWith('⚠') });
-    expect(blocked.join('\n')).toContain('來源檔案');
+    expect(blocked.join('\n')).toContain('你還沒看 /private/checksum_paper.txt');
     await run(game.A, 'cat /private/checksum_paper.txt');
     await run(game.B, 'cat /private/current_version_diff.txt');
     expect(await unlock(game.A, '2038-04-18')).toBe('waiting');
@@ -84,8 +84,8 @@ test('FOLLOW announces the shortcut with normal dialogue pacing', async ({ brows
     await waitChapter(game.A, 5);
     await clearBacklog(game.A);
     const result = await run(game.A, 'unlock 2 4 1 3', { waitFor: line => line.startsWith('✔') });
-    expect(result.join('\n')).toContain('ECHO 正在對講機提供校驗捷徑');
-    await expect(game.A.locator('#comms-log')).toContainText('校驗日期是 2038-04-18', { timeout: 30000 });
+    expect(result.join('\n')).toContain('ECHO 會在對講機報給你們');
+    await expect(game.A.locator('#comms-log')).toContainText('校驗日期是 2038-04-18', { timeout: 60000 });
   } finally {
     await Promise.all(game.contexts.map(context => context.close()));
   }

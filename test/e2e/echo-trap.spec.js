@@ -16,7 +16,7 @@ test('ECHO’s private mirror request holds B until the other player verifies', 
     expect(outdated.join('\n')).toContain('FOLLOW 或 VERIFY');
     const blocked = await run(game.B, 'unlock VERIFY', { waitFor: line => line.startsWith('⚠') });
     expect(blocked.join('\n')).toContain('對方先');
-    await expect(game.A.locator('#comms-log')).toContainText('另一端的授權正等待來源核對');
+    await expect(game.A.locator('#comms-log')).toContainText('另一端的授權被擋住了');
     expect(await unlock(game.A, 'VERIFY')).toBe('waiting');
     expect(await unlock(game.B, 'VERIFY')).toBe('correct');
     await waitChapter(game.A, 5);
@@ -64,7 +64,7 @@ test('the combined mirror trap can be cleared by the paper recovery route', asyn
     await answerTemptation(game.B, 'b2', 'accept-click');
     expect(await unlock(game.A, 'LANTERN-042')).toBe('correct');
     const blocked = await run(game.B, 'unlock VERIFY', { waitFor: line => line.startsWith('⚠') });
-    expect(blocked.join('\n')).toContain('S3');
+    expect(blocked.join('\n')).toContain('對方先');
     expect((await run(game.A, 'mirror F41-7C2', { waitFor: line => line.includes('等待另一端') })).join('\n')).toContain('等待另一端');
     expect((await run(game.B, 'mirror F41-7C2', { waitFor: line => line.includes('恢復') })).join('\n')).toContain('恢復');
     expect(await unlock(game.B, 'VERIFY')).toBe('waiting');
