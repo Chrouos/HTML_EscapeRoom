@@ -274,7 +274,7 @@ test('老許 knows where he is and how he is, at every stage', () => {
 });
 
 test('plain forgiveness counts when it answers 老許 or names him', () => {
-  for (const text of ['沒關係 老許', '老許，真的沒關係', '沒關係的老許', '沒關係', '老許，你沒有錯']) {
+  for (const text of ['沒關係 老許', '老許，真的沒關係', '沒關係的老許', '沒關係', '老許，你沒有錯', '老許你也不是故意的', '老許別自責好嗎']) {
     const game = gameAt(5);
     game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
     game.advance(20000);
@@ -297,7 +297,7 @@ test('partner talk just after a hint is not answered by 老許', () => {
   for (const text of ['這個檔案打不開', '幫忙看一下第三行', '周博士的筆記本寫什麼']) {
     assert.deepEqual(say(game, 'B', text, 2000).radio, [], text);
   }
-  for (const text of ['你幫忙看一下第三行', '你那邊的檔案打不開嗎', '你那邊好暗喔', '你看周博士那份']) {
+  for (const text of ['你幫忙看一下第三行', '你那邊的檔案打不開嗎', '你那邊好暗喔', '你看周博士那份', '你怕嗎', '你一個人嗎', '你累不累', '你有吃飯嗎']) {
     assert.deepEqual(say(game, 'B', text, 2000).radio, [], text);
   }
   assert.deepEqual(say(game, 'B', '老許你可以開門嗎').radio, linesOf('door'));
@@ -317,9 +317,12 @@ test('a late chapter 5 answer is late under VERIFY too', () => {
 
 test('老許 gives no false alibi about that night', () => {
   const game = gameAt(5);
-  for (const text of ['老許那天晚上你在哪', '老許事故那天你在哪裡', '老許你有聽到那通電話嗎']) {
+  for (const text of ['老許那天晚上你在哪', '老許事故那天你在哪裡', '老許你有聽到那通電話嗎', '老許 02:05 你在哪', '老許當時你在哪',
+    '老許半夜兩點你在哪', '老許警報響的時候你人在哪', '老許禮拜五晚上你在哪']) {
     game.advance(laoxuReplies.cooldownMs);
-    assert.deepEqual(say(game, 'A', text).radio, laoxuReplies.about[0].lines, text);
+    const { radio } = say(game, 'A', text); // an idle nudge may come up too
+    assert.ok(radio.includes(laoxuReplies.about[0].lines[0]), `${text}: ${radio}`);
+    assert.ok(!radio.some((line) => /警衛室啦|樓梯口啦/.test(line)), `${text}: ${radio}`);
   }
   game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
   game.advance(120000);
@@ -330,8 +333,20 @@ test('a question with 沒關係 in it does not use up the comfort scene', () => 
   const game = gameAt(5);
   game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
   game.advance(60000);
-  for (const text of ['老許選錯沒關係嗎', '老許這題跳過沒關係吧？', '老許你沒事的話念一下']) {
+  for (const text of ['老許選錯沒關係嗎', '老許這題跳過沒關係吧？', '老許你沒事的話念一下', '老許沒關係嗎', '老許那不是你的錯吧？',
+    '老許你是不是故意的']) {
     assert.ok(!say(game, 'A', text).radio.includes(linesOf('comfort')[0]), text);
   }
   assert.deepEqual(say(game, 'A', '老許，真的沒關係').radio, linesOf('comfort'));
+});
+
+test('a question that sounds like forgiveness still gets an answer', () => {
+  for (const text of ['老許你沒錯吧？', '老許我們沒事的，你呢']) {
+    const game = gameAt(5);
+    game.act('B', { type: 'side', sideId: 's4', value: '許守仁' });
+    game.advance(60000);
+    say(game, 'A', '老許？');
+    game.advance(laoxuReplies.cooldownMs);
+    assert.equal(say(game, 'A', text).radio.length, 1, text);
+  }
 });

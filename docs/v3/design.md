@@ -276,8 +276,8 @@ Existing images may be reused: `/public/images/story/control-room-clock.png`, `t
   smallTalkPause: { side: 's4', afterMs: 45000 },
   radioCooldown: '老許：…等我一下，我這邊對講機在充電。',
   chatReactions: [{ id, keywords: ['你是誰'], speaker: 'ECHO', audience: 'sender' | 'both', lines: ['...'],
-                    smallTalk, afterApology, toLaoxu: true | 'you' | 'named', addressed: ['幫忙'], unless: ['phrase'],
-                    named: ['...'], whole: ['...'], asking: true, greeting: true,
+                    smallTalk, afterApology, toLaoxu: true | 'named', addressed: ['幫忙'], unless: ['phrase'],
+                    named: ['...'], whole: ['...'], asking: true, stated: true, role: 'B', greeting: true,
                     toEcho: true, overheard: true, again: ['...'], quietMs, when }],   // optional
   laoxuReplies: { cooldownMs, unless, about: [{ keywords, when, lines }], questions: [...], others: [...] },  // named, nothing else matched
   echoReplies: { cooldownMs, questions: [...], others: [...], silent: '…' },   // ECHO called by name, nothing else matched

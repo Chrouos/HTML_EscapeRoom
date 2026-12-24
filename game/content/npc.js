@@ -6,7 +6,7 @@
 const COMFORT = [
   '不是你的錯', '不是老許的錯', '不是他的錯', '不是你害的', '老許沒關係', '老許，沒關係', '老許 沒關係', '沒關係老許', '沒關係，老許', '沒關係啦老許', '沒關係啦，老許', '不怪你', '不會怪你', '沒有怪你', '沒怪你',
   '不能怪你', '不怪老許', '別自責', '別太自責', '不要自責', '不要太自責', '不用自責', '別怪自己', '不要怪自己',
-  '不用道歉', '不要道歉', '不用說對不起', '不用跟我們說對不起', '你盡力了', '你已經盡力', '別難過', '不要難過'
+  '不用道歉', '不要道歉', '不用說對不起', '不用跟我們說對不起', '你盡力了', '你已經盡力', '不是故意', '別難過', '不要難過'
 ];
 // Too common on their own: they count when the message names him, or when they
 // are the whole answer to what he just said.
@@ -110,10 +110,11 @@ const npc = {
   // Private reactions fire once per role; broadcasts fire once per room.
   // smallTalk: held back during smallTalkPause. afterApology: held back only
   // while his S4 apology is being spoken. toLaoxu: only when the message names
-  // 老許 or answers him; 'you': it also has to say 「你」 or name him; 'named':
-  // only when it names him. addressed: extra keywords, under the same rule as
-  // 'you'. named / whole: extra keywords that need his name, or must be the
-  // whole message. asking: only questions. unless: phrases that cancel the match.
+  // 老許 or answers him; 'named': only when it names him. addressed / named:
+  // extra keywords that need his name (named: not in a question). whole: extra
+  // keywords that must be the whole message. stated: 「…嗎」 or 「…吧」 right after
+  // the keyword cancels it. asking: only questions. role: only this player.
+  // unless: phrases that cancel the match.
   // toEcho: only when the message calls ECHO by name; overheard: not then,
   // unless the name is all there is. again: lines for every later match.
   // quietMs: ECHO then keeps out of the talk until it is called.
@@ -123,9 +124,10 @@ const npc = {
       toLaoxu: true,
       when: { sideSolved: 's4' },
       keywords: COMFORT,
+      stated: true,
       named: FORGIVE,
       whole: ['沒關係', '沒關係啦', '沒關係的', '沒事的', '沒事啦', '你沒有錯', '你沒錯', '錯不在你', '我們原諒你'],
-      unless: ['跟你沒關係', '跟老許沒關係', '和老許沒關係', '與老許沒關係', '跟他沒關係', 'echo沒關係', 'echo 沒關係', '有沒關係', '沒事的話', '你的錯嗎', '老許的錯嗎', '他的錯嗎', '你害的嗎'],
+      unless: ['跟你沒關係', '跟老許沒關係', '和老許沒關係', '與老許沒關係', '跟他沒關係', 'echo沒關係', 'echo 沒關係', '有沒關係', '沒事的話', '是不是故意', '你的錯嗎', '老許的錯嗎', '他的錯嗎', '你害的嗎'],
       speaker: 'RADIO',
       audience: 'both',
       lines: ['（沙沙）……你們兩個關在裡面，還反過來安慰我。', '那通電話，我大概會一直記著。……你們平安走出來，好不好？']
@@ -161,7 +163,7 @@ const npc = {
     {
       id: 'laoxu-years',
       smallTalk: true,
-      toLaoxu: true,
+      toLaoxu: 'named',
       keywords: ['做多久', '做了多久', '做很久', '做幾年', '做了幾年', '待了多久', '待幾年', '待了幾年', '來多久', '來了多久', '幾年了', '當保全多久', '當警衛多久'],
       speaker: 'RADIO',
       audience: 'both',
@@ -170,7 +172,7 @@ const npc = {
     {
       id: 'laoxu-alone',
       smallTalk: true,
-      toLaoxu: true,
+      toLaoxu: 'named',
       keywords: ['你怕', '你會怕', '會怕嗎', '怕嗎', '你會害怕', '會不會怕', '怕不怕', '你都一個人', '你一個人', '你晚上一個人'],
       unless: ['我們會怕', '我會怕', '我一個人', '好怕', 'echo'],
       speaker: 'RADIO',
@@ -180,7 +182,7 @@ const npc = {
     {
       id: 'laoxu-nights',
       smallTalk: true,
-      toLaoxu: true,
+      toLaoxu: 'named',
       keywords: ['怎麼撐', '撐夜班', '怎麼熬', '上夜班', '值夜班', '夜班很', '夜班累', '夜班都', '熬夜', '打瞌睡', '提神', '會睏', '會想睡'],
       speaker: 'RADIO',
       audience: 'both',
@@ -198,7 +200,7 @@ const npc = {
     {
       id: 'meal',
       afterApology: true,
-      toLaoxu: 'you',
+      toLaoxu: 'named',
       keywords: ['吃飯', '便當', '休息', '泡麵', '吃東西', '吃飽', '吃了嗎', '有吃', '肚子餓', '會餓', '餓不餓', '睡一下', '有睡', '累不累', '會累'],
       speaker: 'RADIO',
       audience: 'both',
@@ -218,9 +220,10 @@ const npc = {
     {
       id: 'echo-quiet',
       toEcho: true,
-      keywords: ['閉嘴', '安靜一點', '安靜點', '安靜五', '請安靜', '保持安靜', '可以安靜', '你安靜', '不要說話', '別說話', '不要講話', '別講話', '不要吵', '別吵', '好吵', '住口', '少說', '不要再說', '別再說', '不要再傳'],
+      keywords: ['閉嘴', '安靜', '不要一直講', '不要一直說', '不要傳', '別傳', '很吵', '不要說話', '別說話', '不要講話', '別講話', '不要吵', '別吵', '好吵', '住口', '少說', '不要再說', '別再說', '不要再傳'],
       speaker: 'ECHO',
       audience: 'sender',
+      unless: ['這麼安靜', '那麼安靜', '好安靜', '很安靜', '變安靜', '太安靜'],
       again: ['對不起……我以為可以講話了。'],
       quietMs: 300000,
       lines: ['……好。我盡量。']
@@ -254,8 +257,9 @@ const npc = {
     {
       id: 'echo-mark',
       toEcho: true,
+      role: 'B', // the roster and the offer are only B's
       when: { chapter: 2 },
-      keywords: ['標記', '標成', '可疑'],
+      keywords: ['標記', '標成'],
       speaker: 'ECHO',
       audience: 'sender',
       lines: ['名冊上那一欄，兩種身分都在。我怕出了事，沒有人要認。', '標不標，最後都是你們決定的。我只有問。']
@@ -723,12 +727,12 @@ const npc = {
     about: [
       // That night is S4: he does not give it away, nor claim to have been there.
       {
-        keywords: ['那天', '那晚', '那時候', '事故', '昨天晚上', '那通電話', '接電話', '留言'],
+        keywords: ['那天', '那晚', '那時候', '事故', '當時', '事發', '出事的時候', '出事那', '警報響', '兩點', '02:', '禮拜五', '星期五', '昨天晚上', '那通電話', '接電話', '留言'],
         when: { not: { sideSolved: 's4' } },
         lines: ['那天晚上的事喔……你們先查，查到什麼再問我。']
       },
       {
-        keywords: ['那天', '那晚', '那時候', '事故', '昨天晚上', '那通電話', '接電話', '留言'],
+        keywords: ['那天', '那晚', '那時候', '事故', '當時', '事發', '出事的時候', '出事那', '警報響', '兩點', '02:', '禮拜五', '星期五', '昨天晚上', '那通電話', '接電話', '留言'],
         lines: ['那天晚上的事，我都講了。……想到還是會難過。']
       },
       { keywords: ['你叫什麼', '你的名字', '你本名', '你全名', '你貴姓', '怎麼稱呼'], lines: ['我姓許啦，大家都叫我老許，你們也這樣叫就好。'] },

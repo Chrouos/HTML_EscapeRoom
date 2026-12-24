@@ -25,7 +25,6 @@ const LAOXU_NAMES = /老許|許先生|許大哥|許伯|許守仁|警衛先生|�
 // Talking about him rather than to him: 「老許說白色第一個」「去問老許」.
 const ABOUT_LAOXU = /(?:跟|問|叫|聽|找|是)老許|老許(?:他|剛剛|剛才|剛|也|有)*(?:說|講|的)/;
 const ASKING = /[?？嗎呢]|怎|什麼|誰|哪|覺得|幾|是不是|會不會|想不想|有沒有|要不要|好不好|可不可以/;
-const TO_YOU = /你/;
 const PUNCTUATION = /[\s，,。.!！~～…、?？]/g;
 // Talking to ECHO by name, rather than about it: 「ECHO，你在嗎」, 「謝謝你，ECHO」,
 // but not 「ECHO 叫我標記你」 or 「ECHO：「照做就好」」.
@@ -33,10 +32,14 @@ const ECHO_ALONE = /^[\s@,，。.!！?？~～…]*echo[\s,，。.!！?？~～…
 const TO_ECHO = new RegExp([
   '^[\\s@]*(?:(?:欸|喂|嘿|嗨|哈囉|那|好|所以|拜託|謝謝你?|謝啦|謝了|對不起|hey|hi|hello)[\\s,，。.!！~～…]*)?echo\\s*'
     + '(?:$|[,，。.!！?？~～…]+(?!\\s*它)|[:：](?!\\s*[「『"“])|你(?!那邊|那裡|那端|這邊)|妳|您|在嗎|在不在|還在嗎|謝謝|感謝|對不起|抱歉|閉嘴|安靜'
-    + '|別[吵說講再鬧]|請[問說閉安回]|哈囉|嗨|早安|晚安)',
+    + '|別[吵說講再鬧]|請[問說閉安回]|哈囉|嗨|早安|晚安'
+    // A space where others type a comma: 「ECHO 答案是什麼」.
+    + '|我|為什麼|為何|誰|怎麼|到底|不要|幫|回答|告訴|再見|掰掰|日期|答案|何以安|以安|能不能|可不可以|是不是|有沒有'
+    + '|什麼(?!時候)|現在(?!又|在|正)|可以(?!相信|信))',
   '[,，。!！…]\\s*echo\\s*(?:[。.!！?？~～…]*$|[,，]\\s*你)',
   '(?:在嗎|謝謝你?|閉嘴|安靜|對不起|晚安)\\s*echo[\\s。.!！?？~～…]*$'
 ].join('|'), 'i');
+const ASKED_BACK = /^[啦的了喔]*\s*[嗎吧?？]/;
 const JUST_SPOKE_MS = 60000;
 // How long a partner's answer still counts as just solved.
 const JUST_SOLVED_MS = 60000;
@@ -1023,10 +1026,8 @@ function createEngine(content, { now = Date.now } = {}) {
     const lower = text.toLowerCase();
     const says = (phrases) => (phrases || []).some((phrase) => lower.includes(String(phrase).toLowerCase()));
     const named = LAOXU_NAMES.test(text) && !ABOUT_LAOXU.test(text);
-    // Right after he spoke, everyday words alone (「這個檔案打不開」) are still
-    // for the partner. 「你」 or his name makes them his.
-    const spokenTo = named || (toLaoxu && TO_YOU.test(text));
-    const heardBy = { named, you: spokenTo, true: toLaoxu };
+    // 「沒關係」 is a statement, 「沒關係嗎？」 is not.
+    const states = (phrases) => (phrases || []).some((phrase) => lower.split(phrase).slice(1).some((rest) => !ASKED_BACK.test(rest)));
     const whole = lower.replace(PUNCTUATION, '');
     // Asked about himself, he always knows; a plain greeting must not take it.
     const about = named && (npc.laoxuReplies?.about || []).find((entry) => says(entry.keywords)
@@ -1048,10 +1049,11 @@ function createEngine(content, { now = Date.now } = {}) {
       if (reaction.overheard && toEcho && !echoAlone) continue;
       if (reaction.greeting && about) continue;
       if (reaction.when && !evaluate(reaction.when, { state, role })) continue;
-      if (!says(reaction.keywords) && !((speaker === 'ECHO' ? toEcho : named) && says(reaction.addressed))
-        && !(named && !ASKING.test(text) && says(reaction.named)) && !reaction.whole?.includes(whole)) continue;
+      if (reaction.role && reaction.role !== role) continue;
+      if (!(reaction.stated ? states : says)(reaction.keywords) && !((speaker === 'ECHO' ? toEcho : named) && says(reaction.addressed))
+        && !(named && !ASKING.test(text) && states(reaction.named)) && !reaction.whole?.includes(whole)) continue;
       if (says(reaction.unless)) continue;
-      if (reaction.toLaoxu && !heardBy[reaction.toLaoxu]) continue;
+      if (reaction.toLaoxu && !(reaction.toLaoxu === 'named' ? named : toLaoxu)) continue;
       if (reaction.asking && !ASKING.test(text)) continue;
       if (reaction.smallTalk && smallTalkPaused(state, role, out.now)) continue;
       if (reaction.afterApology && smallTalkPaused(state, role, out.now, { apologyOnly: true })) continue;
@@ -1076,7 +1078,8 @@ function createEngine(content, { now = Date.now } = {}) {
 
     // Nothing above had an answer, but he was called by name.
     const replies = npc.laoxuReplies;
-    if (!replies || !named || answered.has('RADIO') || says(replies.unless)) return;
+    if (!replies || !named || answered.has('RADIO')) return;
+    if (states(replies.unless) && !/[?？嗎呢]/.test(text)) return;
     // Only his apology comes before an answer about himself.
     if (smallTalkPaused(state, role, out.now, { apologyOnly: Boolean(about) })) return;
     const reply = state.laoxuReply || (state.laoxuReply = { readyAt: 0, count: 0 });

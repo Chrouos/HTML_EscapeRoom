@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { startGame, debug, waitChapter, unlock, noHorizontalOverflow } = require('./helpers');
+const { startGame, debug, waitChapter, unlock, settle, noHorizontalOverflow } = require('./helpers');
 
 test('late private offers remain usable at the final screen', async ({ browser }) => {
   const game = await startGame(browser, { width: 390, height: 844 });
@@ -73,3 +73,30 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
     });
   }
 }
+
+test('someone who keeps clicking is not locked out of the exits', async ({ browser }) => {
+  const game = await startGame(browser, { width: 1280, height: 720 });
+  try {
+    await debug(game.A, game.code, { op: 'jump', chapter: 7 });
+    const exit = game.A.locator('#final .final-option[data-choice="RESIST"]');
+    await expect(exit).toBeVisible({ timeout: 20000 });
+    await settle(game.A);
+    // Reopening starts the wait; then a press every 200 ms, timed in the page.
+    const acceptedAfter = await game.A.evaluate(async () => {
+      document.querySelector('#final .final-foot .btn:last-child').click();
+      document.querySelector('.sb-exit').click();
+      const start = performance.now();
+      while (performance.now() - start < 8000) {
+        const button = document.querySelector('#final .final-option[data-choice="RESIST"]');
+        if (button.disabled) return performance.now() - start;
+        button.click();
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      return Infinity;
+    });
+    expect(acceptedAfter).toBeGreaterThan(700);
+    expect(acceptedAfter).toBeLessThan(5000);
+  } finally {
+    await Promise.all(game.contexts.map(context => context.close()));
+  }
+});

@@ -193,3 +193,40 @@ test('the TRUTH option says how the doors open and what it costs', () => {
   assert.match(truth.desc, /兩扇門一起開/);
   assert.match(truth.desc, /你們自己做過的事也會公開/);
 });
+
+test('a space after ECHO works like a comma', () => {
+  const direct = ['我好怕', '我們走了你怎麼辦', '現在要做什麼', '答案是什麼', '何以安是誰', '為什麼要改日期', '日期是不是你改的', '不要吵',
+    '誰把我們關起來的', '可以幫我們開門嗎', '幫我們開門', '再見', '不要再傳私訊了', '回答我', '到底想幹嘛'];
+  for (const text of direct) {
+    const game = gameAt(3);
+    ask(game, 'A', 'ECHO', 20000); // spends its one-time remark
+    const got = ask(game, 'A', `ECHO ${text}`);
+    assert.ok(got.echo, text);
+    assert.equal(got.radio, null, text);
+  }
+  for (const text of ['叫我標記你', '是誰啊', '可以相信嗎', '什麼時候開始講話的', '現在又在講話了', '剛剛私訊我']) {
+    const game = gameAt(3);
+    ask(game, 'A', 'ECHO', 20000);
+    const { fresh } = ask(game, 'A', `ECHO ${text}`);
+    assert.ok(!fresh.some((event) => event.kind === 'reply'), text);
+  }
+});
+
+test('ECHO does not mention B’s private offer to A', () => {
+  const lines = chatReactions.find((entry) => entry.id === 'echo-mark').lines;
+  for (const text of ['ECHO，你很可疑', 'ECHO 你不要標記我', 'ECHO，你有叫人標記我嗎']) {
+    const { fresh, echo } = ask(gameAt(3), 'A', text);
+    assert.ok(echo, text);
+    assert.ok(!fresh.some((event) => lines.includes(event.text)), text);
+  }
+});
+
+test('plain 安靜 quiets ECHO, and saying it again does not wake it', () => {
+  for (const text of ['ECHO，安靜', 'ECHO安靜', '安靜 ECHO', 'ECHO，可以不要一直講話嗎', 'ECHO，先不要傳訊息']) {
+    assert.equal(ask(gameAt(3), 'A', text).echo, 'echo-quiet', text);
+  }
+  const game = gameAt(3);
+  ask(game, 'A', 'ECHO，閉嘴');
+  ask(game, 'A', 'ECHO，安靜');
+  assert.equal(ask(game, 'A', '這個實驗好奇怪').echo, null);
+});

@@ -918,6 +918,7 @@ body.power-backup .os-status, body.power-backup .os-top { filter: brightness(1.1
 .final-option:hover:not([disabled]), .final-option:focus-visible { background: var(--fg); color: var(--bg); text-shadow: none; }
 .final-option:hover:not([disabled]) .fo-desc, .final-option:focus-visible .fo-desc { color: var(--bg); }
 .final-option[disabled] { cursor: default; }
+#final [aria-disabled="true"] { opacity: 0.55; cursor: default; } /* for a moment after the panel changes */
 .final-option.is-chosen { background: var(--fg); color: var(--bg); text-shadow: none; border-color: var(--fg); }
 .final-option.is-chosen .fo-desc { color: var(--bg); }
 .final-option.is-locked:not(.is-chosen) { color: var(--fg-faint); border-style: dashed; }

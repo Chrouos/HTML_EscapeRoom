@@ -26,7 +26,7 @@ function collectAuthoredLines(content) {
   add(content.npc.finalOpen, 'npc.finalOpen');
   add(content.npc.jointMismatch, 'npc.jointMismatch');
   for (const reaction of content.npc.chatReactions || []) {
-    add(reaction.lines, `npc.chatReactions.${reaction.id}`, reaction.audience === 'sender' ? ['A'] : ['A', 'B']);
+    add(reaction.lines, `npc.chatReactions.${reaction.id}`, reaction.audience === 'sender' ? [reaction.role || 'A'] : ['A', 'B']);
   }
   for (const chapter of content.chapters) {
     add(chapter.onStart, `${chapter.id}.onStart`);
@@ -79,7 +79,7 @@ function runDeliveryScripts(content) {
 
   const slow = createTestGame(content);
   for (const reaction of content.npc.chatReactions || []) {
-    slow.act('A', { type: 'chat', text: chatFor(reaction) });
+    slow.act(reaction.role || 'A', { type: 'chat', text: chatFor(reaction) });
   }
   slow.advance(301000);
   let mismatched = false;
@@ -101,7 +101,7 @@ function runDeliveryScripts(content) {
   // Replay each keyword once after the slow run so delivery coverage includes
   // both sides of those authored branches.
   for (const reaction of content.npc.chatReactions || []) {
-    slow.act('A', { type: 'chat', text: chatFor(reaction) });
+    slow.act(reaction.role || 'A', { type: 'chat', text: chatFor(reaction) });
   }
   const powerMs = (content.config.powerMinutes || 60) * 60000;
   slow.advance(Math.max(0, slow.state.startedAt + powerMs - slow.clock.now()) + 60000);

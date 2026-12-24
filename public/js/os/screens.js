@@ -100,6 +100,7 @@ export function createWaiting(root) {
 
 // ---------------------------------------------------------------- final choice
 const SETTLE_MS = 700; // longer than a double click
+const SETTLE_MAX_MS = 1800; // someone who keeps clicking means it
 
 export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = () => true }) {
   let lastSig = '';
@@ -117,10 +118,15 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
   // moment nothing that decides can be pressed.
   const DECIDES = '.final-option, .final-route-action, [data-temptation-choice]';
   let lastLayout = null;
+  let changedAt = 0;
   let settledAt = 0;
   let settleTimer = null;
-  function holdStill(ms = SETTLE_MS) {
-    settledAt = Math.max(settledAt, performance.now() + ms);
+  function holdStill() {
+    changedAt = performance.now();
+    wait();
+  }
+  function wait(ms = SETTLE_MS) {
+    settledAt = Math.min(Math.max(settledAt, performance.now() + ms), changedAt + SETTLE_MAX_MS);
     root.querySelectorAll(DECIDES).forEach(button => button.setAttribute('aria-disabled', 'true'));
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
@@ -128,13 +134,13 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
     }, settledAt - performance.now());
   }
   // mousedown too, so the ignored press does not leave the keyboard on an exit.
-  // Each ignored press starts the wait again.
+  // Each ignored press starts the wait again, up to SETTLE_MAX_MS in all.
   for (const type of ['mousedown', 'click']) {
     root.addEventListener(type, event => {
       if (performance.now() >= settledAt || !event.target.closest(DECIDES)) return;
       event.preventDefault();
       event.stopPropagation();
-      holdStill();
+      wait();
     }, true);
   }
 
@@ -386,7 +392,7 @@ export function createFinal({ root, act, onClose, onTalk = () => {}, canOpen = (
     ));
     const layout = JSON.stringify([temptation && temptation.id, pendingRoute && pendingRoute.requestId]);
     if (layout !== lastLayout) holdStill();
-    else if (performance.now() < settledAt) holdStill(0);
+    else if (performance.now() < settledAt) wait(0);
     lastLayout = layout;
     if (focusId) {
       const selected = root.querySelector(`[data-choice="${focusId}"]`);

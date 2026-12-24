@@ -83,6 +83,13 @@ async function run(page, command, { waitFor = null, timeout = 15000 } = {}) {
   const input = page.locator('#term-input');
   await input.fill(command);
   await input.press('Enter');
+  // An effect that started in the same moment takes this Enter and keeps the
+  // command in the field; like a player, press it again once the screen is back.
+  const covered = await page.evaluate(() => document.body.dataset.fx === 'busy');
+  if (covered && await input.inputValue() === command) {
+    await settle(page);
+    await input.press('Enter');
+  }
   const deadline = Date.now() + timeout;
   for (;;) {
     const lines = await page.locator('#term-out > [data-n]').evaluateAll(
